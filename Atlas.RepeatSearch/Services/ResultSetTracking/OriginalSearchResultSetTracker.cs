@@ -17,7 +17,13 @@ namespace Atlas.RepeatSearch.Services.ResultSetTracking
     public interface IOriginalSearchResultSetTracker
     {
         Task StoreOriginalSearchResults(MatchingResultsNotification notification);
-        Task ApplySearchResultDiff(string searchRequestId, SearchResultDifferential searchResultDifferential);
+
+        /// <summary>
+        /// In one transaction: applies the diff of a repeat search to the canonical result set of its original search, and writes the
+        /// history record of the repeat search. Changes nothing if the repeat search already has a history record.
+        /// </summary>
+        /// <returns>False if the repeat search already had a history record, so nothing was changed.</returns>
+        Task<bool> ApplySearchResultDiff(RepeatSearchHistoryRecord historyRecord, SearchResultDifferential searchResultDifferential);
     }
 
     /// <summary>
@@ -171,19 +177,12 @@ namespace Atlas.RepeatSearch.Services.ResultSetTracking
                 "the results. If the message goes to the dead-letter queue, replay it after the job has deleted the set.");
         }
 
-        public async Task ApplySearchResultDiff(string searchRequestId, SearchResultDifferential searchResultDifferential)
+        public async Task<bool> ApplySearchResultDiff(RepeatSearchHistoryRecord historyRecord, SearchResultDifferential searchResultDifferential)
         {
             var donorCodesToAdd = searchResultDifferential.NewResults.Select(d => d.ExternalDonorCode).ToList();
 
-            if (donorCodesToAdd.Any())
-            {
-                await canonicalResultSetRepository.AddResultsToSet(searchRequestId, donorCodesToAdd);
-            }
-
-            if (searchResultDifferential.RemovedResults.Any())
-            {
-                await canonicalResultSetRepository.RemoveResultsFromSet(searchRequestId, searchResultDifferential.RemovedResults);
-            }
+            return await canonicalResultSetRepository.ApplyDiffAndRecordRepeatSearch(
+                historyRecord, donorCodesToAdd, searchResultDifferential.RemovedResults);
         }
 
         /// <summary>
