@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Atlas.RepeatSearch.Data.Migrations
 {
     [DbContext(typeof(RepeatSearchContext))]
-    [Migration("20261126140502_AddRepeatSearchHistoryRepeatSearchRequestIdIndex")]
+    [Migration("20261130200909_AddRepeatSearchHistoryRepeatSearchRequestIdIndex")]
     partial class AddRepeatSearchHistoryRepeatSearchRequestIdIndex
     {
         /// <inheritdoc />
@@ -34,6 +34,11 @@ namespace Atlas.RepeatSearch.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTimeOffset>("LastUsedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("SYSDATETIMEOFFSET()");
+
                     b.Property<string>("OriginalSearchRequestId")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -46,6 +51,8 @@ namespace Atlas.RepeatSearch.Data.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("LastUsedAt");
 
                     b.HasIndex("OriginalSearchRequestId")
                         .IsUnique();
