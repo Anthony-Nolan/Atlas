@@ -24,6 +24,7 @@ internal class MacCodeDownloaderTests
     private FakeHttpMessageHandler handler;
     private string sourceUrl;
     private TimeSpan clientTimeout;
+    private IAtlasLogger logger;
     private MacCodeDownloader downloader;
 
     [SetUp]
@@ -38,10 +39,12 @@ internal class MacCodeDownloaderTests
         httpClientFactory.CreateClient(MacCodeDownloader.HttpClientName)
             .Returns(_ => new HttpClient(handler, disposeHandler: false) { Timeout = clientTimeout });
 
+        logger = Substitute.For<IAtlasLogger>();
+
         downloader = new MacCodeDownloader(
             httpClientFactory,
             new MacDownloadSettings { MacSourceUrl = sourceUrl },
-            Substitute.For<IAtlasLogger>());
+            logger);
     }
 
     [TearDown]
@@ -171,6 +174,34 @@ internal class MacCodeDownloaderTests
 
         await act.Should().ThrowExactlyAsync<HttpRequestException>();
         handler.RequestUris.Should().HaveCount(AllAttempts);
+    }
+
+    [Test]
+    public async Task DownloadAndUnzipStream_WhenEveryAttemptFails_SendsWarningWithFileAddressForEachRetry()
+    {
+        handler.DefaultStatusCode = HttpStatusCode.NotFound;
+
+        var act = () => downloader.DownloadAndUnzipStream();
+
+        await act.Should().ThrowExactlyAsync<HttpRequestException>();
+        logger.Received(MacCodeDownloader.RetryCount).SendTrace(
+            Arg.Is<string>(message => message.Contains(sourceUrl)),
+            LogLevel.Warn,
+            Arg.Any<Dictionary<string, string>>());
+    }
+
+    [Test]
+    public async Task DownloadAndUnzipStream_WhenFirstDownloadFails_SendsOneWarningWithFileAddress()
+    {
+        handler.Responses.Enqueue(new FakeResponse(HttpStatusCode.ServiceUnavailable, []));
+        handler.Responses.Enqueue(Success(Zip(fixture.Create<string>())));
+
+        await downloader.DownloadAndUnzipStream();
+
+        logger.Received(1).SendTrace(
+            Arg.Is<string>(message => message.Contains(sourceUrl)),
+            LogLevel.Warn,
+            Arg.Any<Dictionary<string, string>>());
     }
 
     private static FakeResponse Success(byte[] body) => new(HttpStatusCode.OK, body);
