@@ -730,6 +730,50 @@ To rerun only the match prediction of such a repeat search, on the results that 
    Match prediction runs again with the first results, and the consumer gets the results after the earlier failure
    notification.
 
+### Storing the results of an expired search again
+
+The retention job (`DeleteExpiredResultSets`, see [README_Configuration](README_Configuration.md#search-results)) deletes
+the donor codes of a set that was not used for `RepeatSearch:ResultsRetentionDays`. Then it marks the set `Expired`
+(`Status` = `3`) in `[RepeatSearch].[CanonicalResultSets]`. The row stays, so that a repeat search of the original search
+fails at once as expired. A store of the results of an `Expired` or `Deleting` set does not store them again: it logs the
+warning "The stored results of search ... have expired ..." and completes the message. So a replay of the store message
+alone does not bring the results back.
+
+To store the results again, you need a copy of the matching results notification of the original search, and the
+matching results files that it names must still be in blob storage. A copy can be in:
+- the dead-letter queue of the `repeat-search` subscription of `matching-results-ready`, when each delivery of the store
+  failed. The set then stays `InProgress`, and the job expires it as an abandoned store when it is not used for the
+  retention period. A dead-letter queue keeps its messages until they are removed.
+- the `audit` subscription of `matching-results-ready`: the message with the application properties `SearchRequestId` =
+  the search id and `WasSuccessful` = `true`. This subscription keeps messages for 14 days only, so it has no copy for a
+  set that the job expired with a retention of 14 days or more.
+
+If there is no copy, the results cannot be stored again, and the consumer must run a new search. This is also true for
+a set that the job expired by mistake, for example after a wrong retention value, or for a set that the migration of
+`LastUsedAt` dated too early (see the 4.2.0 entries of the [changelog](/Atlas.Functions.PublicApi/CHANGELOG_Atlas.md)).
+
+With a copy, store the results again:
+1. Correct the cause first, for example the retention value. Else the next run of the job expires the set again.
+2. Do the next steps only when no run of the job is in progress: a run can still delete donor codes of a `Deleting` set.
+   A run sends the custom event `Expired repeat search result sets deleted` to Application Insights when it ends.
+3. Set the set back to `InProgress`, last used now. Do this before you send the copy: a store of an `Expired` or
+   `Deleting` set completes the message and does nothing, so a copy from the dead-letter queue is then used up.
+   ```sql
+   UPDATE [RepeatSearch].[CanonicalResultSets]
+   SET Status = 0, LastUsedAt = SYSDATETIMEOFFSET()
+   WHERE OriginalSearchRequestId = '<search id>' AND Status IN (2, 3);
+   ```
+   This also covers a set that stays `Deleting` after step 1: the job continues such a set only while it was last used
+   before the cut-off. Until the results are stored again, a repeat search of this search waits, as for a search that is
+   not stored yet.
+4. Send the copy to the `matching-results-ready` topic, for example with Service Bus Explorer. The `repeat-search`
+   subscription then takes the set over, as for a store that did not finish: it deletes the donor codes that are left,
+   and stores all of them again.
+
+The subscriptions of `matching-results-ready` have no filters, so each of them gets the copy. The
+`match-prediction-orchestration` subscription then runs match prediction of the original search again, and the consumer
+gets the search results of the original search a second time. Tell the consumer before you send the copy.
+
 ### Search logs
 
 [Log files](/Atlas.Client.Models/Search/Results/SearchLogs.cs) named `{search-request-id}-log.json` are uploaded to `matching-algorithm-results` and `atlas-search-results` containers. 

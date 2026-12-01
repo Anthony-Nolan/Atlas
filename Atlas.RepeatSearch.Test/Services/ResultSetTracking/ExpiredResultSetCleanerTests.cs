@@ -49,7 +49,7 @@ public class ExpiredResultSetCleanerTests
 
         await repository.DidNotReceiveWithAnyArgs().StartDeletingExpiredResultSet(default, default);
         await repository.DidNotReceiveWithAnyArgs().DeleteResultsBatch(default, default, default);
-        await repository.DidNotReceiveWithAnyArgs().DeleteResultSet(default, default);
+        await repository.DidNotReceiveWithAnyArgs().MarkResultSetExpired(default, default);
     }
 
     [TestCase(0)]
@@ -79,7 +79,7 @@ public class ExpiredResultSetCleanerTests
     }
 
     [Test]
-    public async Task DeleteExpiredResultSets_DeletesBatchesUntilShortBatch_ThenDeletesSetRow()
+    public async Task DeleteExpiredResultSets_DeletesBatchesUntilShortBatch_ThenMarksSetExpired()
     {
         var setId = fixture.Create<int>();
         repository.StartDeletingExpiredResultSet(default, default).ReturnsForAnyArgs(setId, (int?)null);
@@ -89,7 +89,7 @@ public class ExpiredResultSetCleanerTests
         await BuildCleaner().DeleteExpiredResultSets(CancellationToken.None);
 
         await repository.Received(3).DeleteResultsBatch(setId, settings.ResultsDeleteBatchSize, CancellationToken.None);
-        await repository.Received(1).DeleteResultSet(setId, CancellationToken.None);
+        await repository.Received(1).MarkResultSetExpired(setId, CancellationToken.None);
     }
 
     [Test]
@@ -101,8 +101,8 @@ public class ExpiredResultSetCleanerTests
 
         await BuildCleaner().DeleteExpiredResultSets(CancellationToken.None);
 
-        await repository.Received(1).DeleteResultSet(setIds[0], CancellationToken.None);
-        await repository.Received(1).DeleteResultSet(setIds[1], CancellationToken.None);
+        await repository.Received(1).MarkResultSetExpired(setIds[0], CancellationToken.None);
+        await repository.Received(1).MarkResultSetExpired(setIds[1], CancellationToken.None);
         await repository.ReceivedWithAnyArgs(3).StartDeletingExpiredResultSet(default, default);
     }
 
@@ -119,11 +119,11 @@ public class ExpiredResultSetCleanerTests
 
         await repository.Received(2).StartDeletingExpiredResultSet(Arg.Any<DateTimeOffset>(), token);
         await repository.Received(1).DeleteResultsBatch(setId, settings.ResultsDeleteBatchSize, token);
-        await repository.Received(1).DeleteResultSet(setId, token);
+        await repository.Received(1).MarkResultSetExpired(setId, token);
     }
 
     [Test]
-    public async Task DeleteExpiredResultSets_AtTimeLimit_StopsWithoutDeletingSetRow()
+    public async Task DeleteExpiredResultSets_AtTimeLimit_StopsWithoutMarkingSetExpired()
     {
         var setId = fixture.Create<int>();
         repository.StartDeletingExpiredResultSet(default, default).ReturnsForAnyArgs(setId);
@@ -136,7 +136,7 @@ public class ExpiredResultSetCleanerTests
         await BuildCleaner().DeleteExpiredResultSets(CancellationToken.None);
 
         await repository.Received(1).DeleteResultsBatch(setId, settings.ResultsDeleteBatchSize, CancellationToken.None);
-        await repository.DidNotReceiveWithAnyArgs().DeleteResultSet(default, default);
+        await repository.DidNotReceiveWithAnyArgs().MarkResultSetExpired(default, default);
         logger.Received(1).SendEvent(
             ExpiredResultSetCleaner.DeletedEventName,
             Arg.Any<LogLevel>(),

@@ -15,8 +15,12 @@ namespace Atlas.RepeatSearch.Services.Search
         /// </summary>
         public Task ValidateRepeatSearchAndThrow(RepeatSearchRequest repeatSearchRequest);
 
-        /// <returns>True if the result set of the original search is stored and complete, so a repeat search of it can run.</returns>
-        public Task<bool> IsOriginalSearchResultSetStored(string originalSearchId);
+        /// <returns>
+        /// True if the result set of the original search is not stored yet: there is no set, or it is still being stored.
+        /// False if the set is complete, so a repeat search of it can run; and false if the set is being deleted or has expired: it is
+        /// never stored again, so validation fails the repeat search at once.
+        /// </returns>
+        public Task<bool> IsOriginalSearchResultSetNotStoredYet(string originalSearchId);
     }
 
     internal class RepeatSearchValidator : IRepeatSearchValidator
@@ -37,18 +41,28 @@ namespace Atlas.RepeatSearch.Services.Search
             // the set while this repeat search runs, so the result diff never reads a partly deleted set.
             if (!await canonicalResultSetRepository.MarkResultSetUsed(repeatSearchRequest.OriginalSearchId))
             {
+                var canonicalSet = await canonicalResultSetRepository.GetCanonicalResultSetSummary(repeatSearchRequest.OriginalSearchId);
+                if (IsExpired(canonicalSet))
+                {
+                    throw new ValidationException(
+                        $"Can not run a repeat search for search request with Id: {repeatSearchRequest.OriginalSearchId}, " +
+                        "as the stored results of the original search have expired.");
+                }
+
                 throw new ValidationException(
                     $"Can not run a repeat search for search request with Id: {repeatSearchRequest.OriginalSearchId}, as there is no record of the original search.");
             }
         }
 
-        public async Task<bool> IsOriginalSearchResultSetStored(string originalSearchId)
+        public async Task<bool> IsOriginalSearchResultSetNotStoredYet(string originalSearchId)
         {
             var canonicalSet = await canonicalResultSetRepository.GetCanonicalResultSetSummary(originalSearchId);
 
-            // A set in progress is still being stored, so it is not complete yet: treated as not stored.
-            // A set that is being deleted is treated as not stored too.
-            return canonicalSet is { Status: CanonicalResultSetStatus.Complete };
+            // A set in progress is still being stored, so it is not complete yet.
+            return canonicalSet is null or { Status: CanonicalResultSetStatus.InProgress };
         }
+
+        private static bool IsExpired(CanonicalResultSet canonicalSet) =>
+            canonicalSet is { Status: CanonicalResultSetStatus.Deleting or CanonicalResultSetStatus.Expired };
     }
 }

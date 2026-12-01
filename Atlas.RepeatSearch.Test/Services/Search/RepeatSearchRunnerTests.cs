@@ -78,7 +78,7 @@ namespace Atlas.RepeatSearch.Test.Services.Search
             differentialCalculator = Substitute.For<IRepeatSearchDifferentialCalculator>();
             resultSetTracker = Substitute.For<IOriginalSearchResultSetTracker>();
 
-            repeatSearchValidator.IsOriginalSearchResultSetStored(default).ReturnsForAnyArgs(true);
+            repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(default).ReturnsForAnyArgs(false);
             searchService.Search(default, default)
                 .ReturnsForAnyArgs(Task.FromResult<IEnumerable<MatchingAlgorithmResult>>(new List<MatchingAlgorithmResult>()));
             differentialCalculator.CalculateDifferential(default, default, default).ReturnsForAnyArgs(SearchResultDifferentialBuilder.New.Build());
@@ -173,7 +173,7 @@ namespace Atlas.RepeatSearch.Test.Services.Search
         [Test]
         public async Task RunSearch_WhenOriginalResultSetIsNotStoredBeforeMaxWait_PublishesRequestAgainWithDelay()
         {
-            repeatSearchValidator.IsOriginalSearchResultSetStored(default).ReturnsForAnyArgs(false);
+            repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(default).ReturnsForAnyArgs(true);
             var enqueuedTime = DateTimeOffset.UtcNow.AddMinutes(-10);
 
             await repeatSearchRunner.RunSearch(BuildRequest(), 1, enqueuedTime);
@@ -188,7 +188,7 @@ namespace Atlas.RepeatSearch.Test.Services.Search
         [Test]
         public async Task RunSearch_WhenOriginalResultSetIsNotStoredBeforeMaxWait_DoesNotRunOrTrackOrNotify()
         {
-            repeatSearchValidator.IsOriginalSearchResultSetStored(default).ReturnsForAnyArgs(false);
+            repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(default).ReturnsForAnyArgs(true);
 
             await repeatSearchRunner.RunSearch(BuildRequest(), 1, DateTimeOffset.UtcNow);
 
@@ -202,7 +202,7 @@ namespace Atlas.RepeatSearch.Test.Services.Search
         [Test]
         public async Task RunSearch_WhenRequestHasWaitedBefore_KeepsFirstRequestTime()
         {
-            repeatSearchValidator.IsOriginalSearchResultSetStored(default).ReturnsForAnyArgs(false);
+            repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(default).ReturnsForAnyArgs(true);
             var firstRequestTime = DateTimeOffset.UtcNow.AddHours(-2);
             var request = BuildRequest();
             request.FirstRequestTimeUtc = firstRequestTime;
@@ -231,7 +231,7 @@ namespace Atlas.RepeatSearch.Test.Services.Search
         [Test]
         public async Task RunSearch_WhenOriginalResultSetIsNotStoredAfterMaxWait_FailsWithValidationError()
         {
-            repeatSearchValidator.IsOriginalSearchResultSetStored(default).ReturnsForAnyArgs(false);
+            repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(default).ReturnsForAnyArgs(true);
             repeatSearchValidator.ValidateRepeatSearchAndThrow(default)
                 .ThrowsAsyncForAnyArgs(new ValidationException("no record of the original search"));
             var request = BuildRequest();
@@ -246,17 +246,32 @@ namespace Atlas.RepeatSearch.Test.Services.Search
         }
 
         [Test]
+        public async Task RunSearch_WhenOriginalResultSetHasExpired_FailsAtOnceWithoutWaiting()
+        {
+            // An expired set is not "not stored yet", so the first delivery goes on to validation, which gives the expired error.
+            repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(default).ReturnsForAnyArgs(false);
+            var expiredError = fixture.Create<string>();
+            repeatSearchValidator.ValidateRepeatSearchAndThrow(default).ThrowsAsyncForAnyArgs(new ValidationException(expiredError));
+
+            await repeatSearchRunner.RunSearch(BuildRequest(), 1, DateTimeOffset.UtcNow);
+
+            await serviceBusClient.DidNotReceiveWithAnyArgs().PublishToRepeatSearchRequestsTopic(default, default);
+            await failureNotificationSender.Received(1).SendFailureNotification(Arg.Any<IdentifiedRepeatSearchRequest>(), 1, 0, expiredError);
+            AssertInitiationPublishedBeforeCompletedWithFailure(MatchingAlgorithmFailureType.ValidationError);
+        }
+
+        [Test]
         public async Task RunSearch_WhenWaitSettingsAreNotSet_DoesNotWaitAndRunsValidation()
         {
             // Both values 0, as in an app without the settings: the wait is off, and the repeat search works as before.
             var runnerWithoutWait = BuildRunner(new RepeatSearchSettings());
-            repeatSearchValidator.IsOriginalSearchResultSetStored(default).ReturnsForAnyArgs(false);
+            repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(default).ReturnsForAnyArgs(true);
             repeatSearchValidator.ValidateRepeatSearchAndThrow(default)
                 .ThrowsAsyncForAnyArgs(new ValidationException("no record of the original search"));
 
             await runnerWithoutWait.RunSearch(BuildRequest(), 1, DateTimeOffset.UtcNow);
 
-            await repeatSearchValidator.DidNotReceiveWithAnyArgs().IsOriginalSearchResultSetStored(default);
+            await repeatSearchValidator.DidNotReceiveWithAnyArgs().IsOriginalSearchResultSetNotStoredYet(default);
             await serviceBusClient.DidNotReceiveWithAnyArgs().PublishToRepeatSearchRequestsTopic(default, default);
             await repeatSearchValidator.ReceivedWithAnyArgs(1).ValidateRepeatSearchAndThrow(default);
             AssertInitiationPublishedBeforeCompletedWithFailure(MatchingAlgorithmFailureType.ValidationError);
@@ -265,7 +280,7 @@ namespace Atlas.RepeatSearch.Test.Services.Search
         [Test]
         public async Task RunSearch_WhenOriginalSearchIdIsMissing_FailsWithValidationErrorWithoutWaiting()
         {
-            repeatSearchValidator.IsOriginalSearchResultSetStored(default).ReturnsForAnyArgs(false);
+            repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(default).ReturnsForAnyArgs(true);
             repeatSearchValidator.ValidateRepeatSearchAndThrow(default)
                 .ThrowsAsyncForAnyArgs(new ValidationException("'Original Search Id' must not be empty."));
             var request = BuildRequest();
@@ -366,7 +381,7 @@ namespace Atlas.RepeatSearch.Test.Services.Search
 
             await repeatSearchRunner.RunSearch(BuildRequest(), 2, DateTimeOffset.UtcNow);
 
-            await repeatSearchValidator.DidNotReceiveWithAnyArgs().IsOriginalSearchResultSetStored(default);
+            await repeatSearchValidator.DidNotReceiveWithAnyArgs().IsOriginalSearchResultSetNotStoredYet(default);
             await searchTrackingEventPublisher.DidNotReceiveWithAnyArgs().ProcessInitiation(default, default);
             await searchTrackingEventPublisher.DidNotReceiveWithAnyArgs().ProcessCompleted(default);
             await searchService.DidNotReceiveWithAnyArgs().Search(default, default);

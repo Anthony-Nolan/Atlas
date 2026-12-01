@@ -181,7 +181,9 @@ Slightly more human-readable documentation of the rules is as follows:
   - If the search request id is not recognised, a failure notification will be sent asynchronously via the atlas repeat results topic.
     It is sent only after the repeat search waits for the original search results to be stored, up to the maximum wait: 24 hours by default (`RepeatSearch:MaxWaitForOriginalResultsMinutes`).
   - If the installation sets a retention (`RepeatSearch:ResultsRetentionDays`, off by default), the stored results of a search that is not stored or
-    repeated for that number of days are deleted. After that, a repeat search of it is treated as a search request id that is not recognised.
+    repeated for that number of days are deleted. After that, a repeat search of it fails at once, with no wait, with the validation error
+    "Can not run a repeat search for search request with Id: {id}, as the stored results of the original search have expired."
+    To get results for this search again, run a new search.
 - `SearchCutoffDate` must be provided
 
 ### Receiving search results

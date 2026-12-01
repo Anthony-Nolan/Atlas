@@ -312,6 +312,8 @@ namespace Atlas.RepeatSearch.Services.Search
         /// The result set of the original search can be stored after the repeat search is requested, for example when a large search
         /// is stored before it. Until the maximum wait, a repeat search whose original result set is not stored yet is published again
         /// with a delay, and the current message is completed. After the maximum wait, the repeat search runs, and validation fails it.
+        /// A set that the retention job is deleting or has expired is never stored again, so there is no wait for it: the repeat search
+        /// runs, and validation fails it at once as expired.
         /// </summary>
         /// <returns>True if the request was published again to wait, so this run must stop.</returns>
         private async Task<bool> WaitForOriginalSearchResultSetIfNotStored(
@@ -329,7 +331,7 @@ namespace Atlas.RepeatSearch.Services.Search
             var firstRequestTimeUtc = identifiedRepeatSearchRequest.FirstRequestTimeUtc ?? enqueuedTimeUtc;
             var timeWaited = TimeSpan.FromSeconds(Math.Floor((DateTimeOffset.UtcNow - firstRequestTimeUtc).TotalSeconds));
 
-            if (timeWaited >= maxWaitForOriginalResults || await repeatSearchValidator.IsOriginalSearchResultSetStored(originalSearchId))
+            if (timeWaited >= maxWaitForOriginalResults || !await repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(originalSearchId))
             {
                 return false;
             }

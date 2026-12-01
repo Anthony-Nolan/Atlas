@@ -25,4 +25,8 @@
       <ProjectReference Include="..\Atlas.Common\Atlas.Common.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+      <InternalsVisibleTo Include="Atlas.RepeatSearch.Test.Integration" />
+    </ItemGroup>
+
 </Project>

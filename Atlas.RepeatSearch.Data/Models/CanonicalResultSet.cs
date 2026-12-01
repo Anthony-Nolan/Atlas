@@ -18,6 +18,7 @@ namespace Atlas.RepeatSearch.Data.Models
     {
         private const string TableName = "CanonicalResultSets";
         internal static readonly string QualifiedTableName = $"{RepeatSearchContext.Schema}.{TableName}";
+        internal const string LastUsedAtIndexName = "IX_CanonicalResultSets_LastUsedAt";
         
         public int Id { get; set; }
         
@@ -44,8 +45,10 @@ namespace Atlas.RepeatSearch.Data.Models
 
         /// <summary>
         /// When the set was last used: when its results were stored, or when a repeat search of it last started.
-        /// A set that is not used for the retention period is deleted (see <see cref="CanonicalResultSetStatus.Deleting"/>).
-        /// A set that is <see cref="CanonicalResultSetStatus.Deleting"/> keeps this value, because repeat searches do not use it.
+        /// A set that is not used for the retention period has its donor codes deleted (see <see cref="CanonicalResultSetStatus.Deleting"/>),
+        /// and becomes <see cref="CanonicalResultSetStatus.Expired"/>.
+        /// A set that is <see cref="CanonicalResultSetStatus.Deleting"/> or <see cref="CanonicalResultSetStatus.Expired"/> keeps this value,
+        /// because repeat searches do not use it.
         /// </summary>
         public DateTimeOffset LastUsedAt { get; set; }
 
@@ -64,8 +67,12 @@ namespace Atlas.RepeatSearch.Data.Models
             // A row inserted without a value counts as used now, so a missing value can never make a set expire.
             resultSet.Property(s => s.LastUsedAt).HasDefaultValueSql("SYSDATETIMEOFFSET()");
 
-            // The retention job takes the oldest set first.
-            resultSet.HasIndex(s => s.LastUsedAt);
+            // The retention job takes the oldest set that is not expired first. Expired rows stay at the old end of LastUsedAt for ever,
+            // so they are not in the index.
+            resultSet.HasIndex(s => s.LastUsedAt)
+                .HasDatabaseName(CanonicalResultSet.LastUsedAtIndexName)
+                .IncludeProperties(s => s.Status)
+                .HasFilter($"[{nameof(CanonicalResultSet.Status)}] <> {(int)CanonicalResultSetStatus.Expired}");
         }
     }
 }
