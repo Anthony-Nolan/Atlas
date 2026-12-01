@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Atlas.Common.ApplicationInsights;
 using Atlas.Common.Public.Models.GeneticData;
 using Atlas.Common.Public.Models.GeneticData.PhenotypeInfo.TransferModels;
 using Atlas.MatchingAlgorithm.ApplicationInsights.ContextAwareLogging;
@@ -26,6 +27,7 @@ public class SearchServiceTests
     private Fixture fixture;
     private IMatchCriteriaMapper matchCriteriaMapper;
     private IMatchingService matchingService;
+    private IMatchingAlgorithmSearchLogger searchLogger;
     private ISearchService searchService;
 
     private int countReadRowCount;
@@ -44,6 +46,7 @@ public class SearchServiceTests
         GivenDonorMismatchCount(1);
 
         matchingService = Substitute.For<IMatchingService>();
+        searchLogger = Substitute.For<IMatchingAlgorithmSearchLogger>();
 
         var scoringService = Substitute.For<IMatchScoringService>();
         scoringService.StreamScoring(default).ReturnsForAnyArgs(call => ScoreLikeTheRealService(call.Arg<StreamingMatchResultsScoringRequest>()));
@@ -52,7 +55,7 @@ public class SearchServiceTests
             matchCriteriaMapper,
             scoringService,
             matchingService,
-            Substitute.For<IMatchingAlgorithmSearchLogger>(),
+            searchLogger,
             Substitute.For<ISearchTrackingEventPublisher>());
     }
 
@@ -154,8 +157,38 @@ public class SearchServiceTests
         results.Select(r => r.AtlasDonorId).Should().BeEquivalentTo(new[] { x, y, z }, options => options.WithStrictOrdering());
     }
 
+    [Test]
+    public async Task Search_SearchSplit_LogsDuplicateRowCountForEachReadOfMatchStream()
+    {
+        var donorId = fixture.Create<int>();
+        GivenSubSearchRows(new[] { BuildRow(donorId) }, new[] { BuildRow(donorId) });
+
+        await searchService.Search(new SearchRequestBuilder().Build(), null);
+
+        searchLogger.Received(2).SendTrace(
+            Arg.Is<string>(message => message.StartsWith("Removed 1 duplicate rows")),
+            Arg.Any<LogLevel>(),
+            Arg.Any<Dictionary<string, string>>());
+    }
+
+    [Test]
+    public async Task Search_SearchNotSplit_ScoresEachRowWithNoDuplicateRowCheck()
+    {
+        GivenDonorMismatchCount(0);
+        var rows = fixture.CreateMany<int>(2).Select(donorId => BuildRow(donorId)).ToArray();
+        GivenSubSearchRows(rows);
+
+        await searchService.Search(new SearchRequestBuilder().Build(), null);
+
+        scoredRows.Should().Equal(rows);
+        searchLogger.DidNotReceive().SendTrace(
+            Arg.Is<string>(message => message.StartsWith("Removed ")),
+            Arg.Any<LogLevel>(),
+            Arg.Any<Dictionary<string, string>>());
+    }
+
     /// <summary>
-    /// The required loci allow one mismatch each. A total of 1 gives two sub-searches, 2 gives three.
+    /// The required loci allow one mismatch each. A total of 0 gives one sub-search (the search is not split), 1 gives two, 2 gives three.
     /// </summary>
     private void GivenDonorMismatchCount(int donorMismatchCount)
     {

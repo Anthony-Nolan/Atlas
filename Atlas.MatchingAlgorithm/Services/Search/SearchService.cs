@@ -92,6 +92,8 @@ namespace Atlas.MatchingAlgorithm.Services.Search
             // The ranking and DistinctBy in Search then choose between the rows of that donor.
             // The dictionary holds a fingerprint of the HLA, not the HLA object: a read that only counts the rows does not keep them in memory.
             // Made inside the iterator, so each read of the stream starts empty: the scoring service can read the stream more than once.
+            // One sub-search returns each donor once, so a search that is not split has no duplicate rows, and does not do this check.
+            var removeDuplicateRows = splitSearch.Count > 1;
             var hlaFingerprintByDonorId = new Dictionary<int, long>();
             var droppedRowCount = 0;
             var changedHlaRowCount = 0;
@@ -102,26 +104,33 @@ namespace Atlas.MatchingAlgorithm.Services.Search
                 var subSearchResults = matchingService.GetMatches(criteria, cutOffDate);
                 await foreach (var result in subSearchResults)
                 {
-                    var hlaFingerprint = HlaTypingFingerprint.Compute(result.DonorInfo.HlaNames);
-                    if (hlaFingerprintByDonorId.TryGetValue(result.DonorId, out var storedHlaFingerprint))
+                    if (removeDuplicateRows)
                     {
-                        if (storedHlaFingerprint == hlaFingerprint)
+                        var hlaFingerprint = HlaTypingFingerprint.Compute(result.DonorInfo.HlaNames);
+                        if (hlaFingerprintByDonorId.TryGetValue(result.DonorId, out var storedHlaFingerprint))
                         {
-                            droppedRowCount++;
-                            continue;
+                            if (storedHlaFingerprint == hlaFingerprint)
+                            {
+                                droppedRowCount++;
+                                continue;
+                            }
+
+                            changedHlaRowCount++;
                         }
 
-                        changedHlaRowCount++;
+                        hlaFingerprintByDonorId[result.DonorId] = hlaFingerprint;
                     }
 
-                    hlaFingerprintByDonorId[result.DonorId] = hlaFingerprint;
                     yield return result;
                 }
             }
 
-            searchLogger.SendTrace(
-                $"Removed {droppedRowCount} duplicate rows of donors that an earlier sub-search found with the same HLA. " +
-                $"Kept {changedHlaRowCount} later rows of donors whose HLA changed between sub-searches.");
+            if (removeDuplicateRows)
+            {
+                searchLogger.SendTrace(
+                    $"Removed {droppedRowCount} duplicate rows of donors that an earlier sub-search found with the same HLA. " +
+                    $"Kept {changedHlaRowCount} later rows of donors whose HLA changed between sub-searches.");
+            }
 
             await searchTrackingEventPublisher.ProcessCoreMatchingEnded();
         }
