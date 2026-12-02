@@ -16,6 +16,37 @@ These contain information that should be actioned - e.g. failures in import proc
 
 We recommend routing these to different channels, so that alerts can always be acted upon.
 
+## Service Bus
+
+### Message counts per subscription
+
+Azure Monitor splits the Service Bus message metrics (`ActiveMessages`, `DeadletteredMessages`) by topic only, not by subscription. Every topic has an `audit` subscription that nothing reads, so the active messages of a topic are never 0, and do not show whether an app or a client has stopped reading.
+
+So the timer `RecordServiceBusSubscriptionMetrics` of the Atlas functions app (`<ENV>-ATLAS-FUNCTIONS`) reads the counts of each subscription every 5 minutes (`SERVICE_BUS_MONITORING_CRON_SCHEDULE`), and sends them to Application Insights as metrics, with the dimensions `Topic` and `Subscription`:
+
+| Metric | What it is |
+|--------|------------|
+| `ServiceBus.ActiveMessages` | Messages waiting to be read. |
+| `ServiceBus.DeadLetterMessages` | Messages in the dead-letter queue. |
+| `ServiceBus.OldestMessageAgeSeconds` | Age of the first message that a reader would get, from a peek. Only sent when there are active messages. |
+| `ServiceBus.SecondsSinceLastAccess` | Time since the subscription was last read or written. |
+
+The timer only reads counts and peeks: it never receives, locks or removes a message. It sends no metrics for the subscriptions in `SERVICE_BUS_MONITORING_IGNORED_SUBSCRIPTIONS` (default `audit,debug,local,testing-service,test-reader`), on any topic. It reads the namespace with the `manage` connection string, because reading the counts of a subscription needs the Manage right. If it cannot read one topic or subscription, it logs a Warning trace and goes on with the next one.
+
+To see the subscriptions with waiting messages:
+
+```kusto
+customMetrics
+| where timestamp > ago(1h)
+| where name == "ServiceBus.ActiveMessages"
+| extend Topic = tostring(customDimensions.Topic), Subscription = tostring(customDimensions.Subscription)
+| summarize ActiveMessages = max(value) by bin(timestamp, 5m), Topic, Subscription
+| where ActiveMessages > 0
+| order by timestamp desc
+```
+
+Each run sends one value per subscription, so use `max`, not `sum`, in a time bin.
+
 
 ## Haplotype Frequency Upload
 
