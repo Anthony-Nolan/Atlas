@@ -26,7 +26,9 @@ namespace Atlas.Common.ServiceBus.DependencyInjection
         /// Registers a <see cref="IServiceBusSubscriptionReader"/> with clients of its own, so it does not share a
         /// connection string with the other Service Bus registrations. The connection string needs the Manage right.
         /// </summary>
-        public static void RegisterServiceBusSubscriptionReader(this IServiceCollection services, Func<IServiceProvider, string> connectionStringAccessor)
+        public static void RegisterServiceBusSubscriptionReader(
+            this IServiceCollection services,
+            Func<IServiceProvider, string> connectionStringAccessor)
         {
             services.TryAddSingleton<IServiceBusSubscriptionReader>(isp => new ServiceBusSubscriptionReader(connectionStringAccessor(isp)));
         }
