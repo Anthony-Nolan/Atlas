@@ -160,6 +160,10 @@ Feature flags permit greater control over the release of new features (see this 
   * Each download now has a time limit of 5 minutes in total, the content included. Before, each read of the content had a limit of 5 minutes, and a download had no limit in total.
   * The check for a new nomenclature version now downloads all of `Allelelist_history.txt` (29 MB on 20 Nov 2026), not only its first lines, so that the time limit also covers the content.
 
+#### Application Insights
+* E: The telemetry of every app and worker now has the Atlas version in `application_Version`, for example `4.2.0`, from `version.json` at build. Before, it did not have the Atlas version: most functions apps had `1.0.0.0`, the public API had the version of its project with a fourth part (for example `4.1.0.0`), and the two Container Apps workers had a .NET version from their container image (for example `10.0.15`). The rows that the Functions host sends still have no version: all `requests`, and the traces and exceptions that the host logs for a function call. See [README_Support](/README_Support.md#deployed-version-and-release-markers).
+* BF: The donor genotype precomputation worker (`<ENV>-atlas-precompute-ca`) now sends its `cloud_RoleName`. Before, it was empty, although Terraform sets `ApplicationInsights:CloudRoleName`.
+
 ### 4.1.0
 
 #### Debug

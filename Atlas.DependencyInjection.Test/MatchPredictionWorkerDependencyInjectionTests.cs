@@ -1,3 +1,4 @@
+using Atlas.Common.ApplicationInsights;
 using Atlas.SearchTracking.Common.ApplicationInsights;
 using AwesomeAssertions;
 using Microsoft.ApplicationInsights.Extensibility;
@@ -39,6 +40,19 @@ internal class MatchPredictionWorkerDependencyInjectionTests
         var initializers = app.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
 
         initializers.Should().ContainSingle(initializer => initializer is SearchTrackingEventTelemetryInitializer);
+    }
+
+    /// <summary>
+    /// Without the initializer, the telemetry of the worker has the version of its entry assembly, not the Atlas version.
+    /// </summary>
+    [Test]
+    public async Task TelemetryConfiguration_HasTheAtlasVersionInitializer()
+    {
+        await using var app = BuildApp();
+
+        var initializers = app.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
+
+        initializers.Should().ContainSingle(initializer => initializer is AtlasVersionTelemetryInitializer);
     }
 
     private static WebApplication BuildApp()

@@ -1,7 +1,10 @@
+using Atlas.Common.ApplicationInsights;
 using Atlas.MatchingAlgorithm.Services.DataRefresh.Precompute;
 using Atlas.MatchPrediction.Services.CacheWarming;
 using AutoFixture;
 using AwesomeAssertions;
+using Microsoft.ApplicationInsights.DataContracts;
+using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -82,6 +85,29 @@ internal class StartupTests
         hostedServices.Should().Contain(service => service is DonorGenotypePrecomputationWorker);
         live.Status.Should().Be(HealthStatus.Healthy);
         ready.Status.Should().Be(HealthStatus.Healthy);
+    }
+
+    [Test]
+    public void Configure_RegistersTheAtlasVersionInitializer()
+    {
+        using var provider = WorkerServices().BuildServiceProvider(ValidatingOptions);
+
+        var initializers = provider.GetServices<ITelemetryInitializer>();
+
+        initializers.Should().ContainSingle(initializer => initializer is AtlasVersionTelemetryInitializer);
+    }
+
+    [Test]
+    public void Configure_SetsTheCloudRoleNameFromTheSettings()
+    {
+        var roleName = fixture.Create<string>();
+        using var provider = WorkerServices(new Dictionary<string, string?> { ["ApplicationInsights:CloudRoleName"] = roleName })
+            .BuildServiceProvider(ValidatingOptions);
+        var telemetry = new TraceTelemetry(fixture.Create<string>());
+
+        provider.GetServices<ITelemetryInitializer>().OfType<CloudRoleNameTelemetryInitializer>().Single().Initialize(telemetry);
+
+        telemetry.Context.Cloud.RoleName.Should().Be(roleName);
     }
 
     /// <summary>
