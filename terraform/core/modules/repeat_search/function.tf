@@ -17,10 +17,10 @@ resource "azurerm_windows_function_app" "atlas_repeat_search_function" {
   // this identity read the vault lives in the root module, so it is ordered by the depends_on on the module block.
   identity {
     type         = "UserAssigned"
-    identity_ids = [var.key_vault.function_apps_identity_id]
+    identity_ids = [var.function_apps_identity.id]
   }
 
-  key_vault_reference_identity_id = var.key_vault.function_apps_identity_id
+  key_vault_reference_identity_id = var.function_apps_identity.id
 
   tags = var.general.common_tags
 
@@ -57,11 +57,18 @@ resource "azurerm_windows_function_app" "atlas_repeat_search_function" {
     "NotificationsServiceBus:NotificationsTopic"               = var.servicebus_topics.notifications.name
     "NotificationsServiceBus:SendRetryCount"                   = var.SERVICE_BUS_SEND_RETRY_COUNT
     "NotificationsServiceBus:SendRetryCooldownSeconds"         = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
+    "RepeatSearch:MaxWaitForOriginalResultsMinutes"            = var.MAX_WAIT_FOR_ORIGINAL_RESULTS_MINUTES
+    "RepeatSearch:OriginalResultsWaitIntervalSeconds"          = var.ORIGINAL_RESULTS_WAIT_INTERVAL_SECONDS
+    "RepeatSearch:ResultsDeleteBatchSize"                      = var.RESULTS_DELETE_BATCH_SIZE
+    "RepeatSearch:ResultsDeleteCronSchedule"                   = var.RESULTS_DELETE_CRON_SCHEDULE
+    "RepeatSearch:ResultsDeleteMaxRunMinutes"                  = var.RESULTS_DELETE_MAX_RUN_MINUTES
+    "RepeatSearch:ResultsRetentionDays"                        = var.RESULTS_RETENTION_DAYS
     "SearchTrackingServiceBus:ConnectionString"                = var.key_vault.secret_refs["servicebus-write-only-connection-string"]
     "SearchTrackingServiceBus:SearchTrackingTopic"             = var.servicebus_topics.search_tracking.name
     "SearchTrackingServiceBus:SendRetryCount"                  = var.SERVICE_BUS_SEND_RETRY_COUNT
     "SearchTrackingServiceBus:SendRetryCooldownSeconds"        = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
     "StoreOriginalSearchResultsBulkCopy:BatchSize"             = var.STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_BATCHSIZE
+    "StoreOriginalSearchResultsBulkCopy:ChunkSize"             = var.STORE_ORIGINAL_SEARCH_RESULTS_CHUNK_SIZE
     "StoreOriginalSearchResultsBulkCopy:Timeout"               = var.STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_TIMEOUT
 
     "WEBSITE_RUN_FROM_PACKAGE" = "1"
@@ -92,6 +99,7 @@ resource "azurerm_windows_function_app" "atlas_repeat_search_function" {
     pre_warmed_instance_count = 1
     app_scale_limit           = var.MAX_SCALE_OUT
 
+    use_32_bit_worker       = false
     ftps_state              = "AllAllowed"
     scm_minimum_tls_version = "1.2"
   }

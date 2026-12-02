@@ -50,7 +50,7 @@ resource "azurerm_windows_function_app" "atlas_function" {
   app_settings = {
     "ApplicationInsights:LogLevel" = var.APPLICATION_INSIGHTS_LOG_LEVEL
 
-    "AutoMapper:LicenseKey" = var.AUTOMAPPER_LICENSE_KEY
+    "AutoMapper:LicenseKey" = local.automapper_license_key_kv_ref
 
     "AzureFunctionsJobHost__extensions__durableTask__maxConcurrentActivityFunctions" = var.MAX_CONCURRENT_ACTIVITY_FUNCTIONS
 
@@ -101,9 +101,13 @@ resource "azurerm_windows_function_app" "atlas_function" {
     "Matching:MessagingServiceBus:SearchRequestsTopic" = module.matching_algorithm.service_bus.matching_requests_topic.name
     "Matching:MessagingServiceBus:SearchResultsTopic"  = module.matching_algorithm.service_bus.matching_results_topic.name
 
-    "HaplotypeFrequencySetCache:ActiveSetCacheExpiryMinutes" = var.MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES
-    "HaplotypeFrequencySetCache:MaxCachedFrequencySets"      = var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SETS
-    "HaplotypeFrequencySetCache:SetCacheExpiryMinutes"       = var.MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES
+    "DistributedCache:ConnectionString"        = local.distributed_cache_handoff.connection_string
+    "DistributedCache:Enabled"                 = local.distributed_cache_handoff.enabled
+    "DistributedCache:ManagedIdentityClientId" = azurerm_user_assigned_identity.function_apps_identity.client_id
+
+    "HaplotypeFrequencySetCache:ActiveSetCacheExpiryMinutes"    = var.MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES
+    "HaplotypeFrequencySetCache:MaxCachedFrequencySetMegabytes" = var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SET_MEGABYTES
+    "HaplotypeFrequencySetCache:SetCacheExpiryMinutes"          = var.MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES
 
     "MatchPrediction:GenotypeImputation:MaximumExpandedGenotypesPerInput" = var.MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT
     "MatchPrediction:GenotypeSetReadRecording:Enabled"                    = var.MATCH_PREDICTION_RECORD_GENOTYPE_SET_READS
@@ -184,6 +188,7 @@ resource "azurerm_windows_function_app" "atlas_public_api_function" {
   site_config {
     application_insights_key  = azurerm_application_insights.atlas.instrumentation_key
     pre_warmed_instance_count = 1
+    use_32_bit_worker         = false
     ftps_state                = "AllAllowed"
     scm_minimum_tls_version   = "1.2"
     cors {
@@ -206,9 +211,8 @@ resource "azurerm_windows_function_app" "atlas_public_api_function" {
   app_settings = {
     "ApplicationInsights:LogLevel" = var.APPLICATION_INSIGHTS_LOG_LEVEL
 
-    "AutoMapper:LicenseKey"                                            = var.AUTOMAPPER_LICENSE_KEY
+    "AutoMapper:LicenseKey"                                            = local.automapper_license_key_kv_ref
     "AtlasFunction:Search:DefaultParallelMatchPrediction"              = var.DEFAULT_PARALLEL_MATCH_PREDICTION
-    "AtlasFunction:Search:ParallelMatchPredictionRequestPercentage"    = var.PARALLEL_MATCH_PREDICTION_REQUEST_PERCENTAGE
     "AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets"           = var.DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS
     "AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage" = var.USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE
 

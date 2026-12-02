@@ -53,6 +53,7 @@ module "donor_import" {
   app_service_plan        = azurerm_service_plan.atlas-elastic-plan
   application_insights    = azurerm_application_insights.atlas
   azure_storage           = azurerm_storage_account.azure_storage
+  function_apps_identity  = azurerm_user_assigned_identity.function_apps_identity
   key_vault               = local.key_vault_module_handoff
   servicebus_namespace    = azurerm_servicebus_namespace.general
   shared_function_storage = azurerm_storage_account.function_storage
@@ -114,8 +115,10 @@ module "matching_algorithm" {
   application_insights          = azurerm_application_insights.atlas
   azure_app_configuration       = azurerm_app_configuration.atlas_app_configuration
   azure_storage                 = azurerm_storage_account.azure_storage
+  distributed_cache             = local.distributed_cache_handoff
   donor_import_sql_database     = azurerm_mssql_database.atlas-database-shared
   elastic_app_service_plan      = azurerm_service_plan.atlas-elastic-plan
+  function_apps_identity        = azurerm_user_assigned_identity.function_apps_identity
   key_vault                     = local.key_vault_module_handoff
   mac_import_table              = module.multiple_allele_code_lookup.storage_table
   match_prediction_sql_database = module.match_prediction.sql_database
@@ -139,7 +142,6 @@ module "matching_algorithm" {
 
   // Release variables
   APPLICATION_INSIGHTS_LOG_LEVEL                           = var.APPLICATION_INSIGHTS_LOG_LEVEL
-  AUTOMAPPER_LICENSE_KEY                                   = var.AUTOMAPPER_LICENSE_KEY
   AZURE_CLIENT_ID                                          = var.AZURE_CLIENT_ID
   AZURE_OAUTH_BASEURL                                      = var.AZURE_OAUTH_BASEURL
   AZURE_TENANT_ID                                          = var.AZURE_TENANT_ID
@@ -174,7 +176,7 @@ module "matching_algorithm" {
   MAINTENANCE_GCCOLLECT_DISABLED                           = var.MATCHING_MAINTENANCE_GCCOLLECT_DISABLED
   MAINTENANCE_GCCOLLECT_CRON_SCHEDULE                      = var.MATCHING_MAINTENANCE_GCCOLLECT_CRON_SCHEDULE
   MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES      = var.MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES
-  MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SETS               = var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SETS
+  MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SET_MEGABYTES      = var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SET_MEGABYTES
   MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT        = var.MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT
   MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES                = var.MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES
   MATCHING_BATCH_SIZE                                      = var.MATCHING_BATCH_SIZE
@@ -235,6 +237,8 @@ module "match_prediction" {
   application_insights    = azurerm_application_insights.atlas
   app_service_plan        = azurerm_service_plan.atlas-elastic-plan
   azure_storage           = azurerm_storage_account.azure_storage
+  distributed_cache       = local.distributed_cache_handoff
+  function_apps_identity  = azurerm_user_assigned_identity.function_apps_identity
   key_vault               = local.key_vault_module_handoff
   servicebus_namespace    = azurerm_servicebus_namespace.general
   shared_function_storage = azurerm_storage_account.function_storage
@@ -256,34 +260,34 @@ module "match_prediction" {
   aca_identity              = azurerm_user_assigned_identity.aca_identity
 
   // Release variables
-  APPLICATION_INSIGHTS_LOG_LEVEL                           = var.APPLICATION_INSIGHTS_LOG_LEVEL
-  ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES                       = var.MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES
-  MAX_CACHED_FREQUENCY_SETS                                = var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SETS
-  SET_CACHE_EXPIRY_MINUTES                                 = var.MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES
-  DATABASE_PASSWORD                                        = var.MATCH_PREDICTION_DATABASE_PASSWORD
-  DATABASE_USERNAME                                        = var.MATCH_PREDICTION_DATABASE_USERNAME
-  IP_RESTRICTION_SETTINGS                                  = var.IP_RESTRICTION_SETTINGS
-  MAC_SOURCE                                               = var.MAC_SOURCE
-  MATCH_PREDICTION_REQUESTS_MAX_PARALLELISM                = var.MATCH_PREDICTION_REQUESTS_MAX_PARALLELISM
-  MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT        = var.MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT
-  MATCH_PREDICTION_RECORD_GENOTYPE_SET_READS               = var.MATCH_PREDICTION_RECORD_GENOTYPE_SET_READS
-  MATCH_PREDICTION_WORKER_MAX_CONCURRENT_CALLS             = var.MATCH_PREDICTION_WORKER_MAX_CONCURRENT_CALLS
-  MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SETS        = var.MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SETS
-  MATCH_PREDICTION_WORKER_SET_CACHE_EXPIRY_MINUTES         = var.MATCH_PREDICTION_WORKER_SET_CACHE_EXPIRY_MINUTES
-  MATCH_PREDICTION_WORKER_PREFETCH_COUNT                   = var.MATCH_PREDICTION_WORKER_PREFETCH_COUNT
-  MATCH_PREDICTION_WORKER_MAX_AUTO_LOCK_RENEWAL_MINUTES    = var.MATCH_PREDICTION_WORKER_MAX_AUTO_LOCK_RENEWAL_MINUTES
-  SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS                  = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
-  SERVICE_BUS_SEND_RETRY_COUNT                             = var.SERVICE_BUS_SEND_RETRY_COUNT
-  WEBSITE_RUN_FROM_PACKAGE                                 = var.WEBSITE_RUN_FROM_PACKAGE
-  SEARCH_RELATED_HLA_METADATA_CACHE_SLIDING_EXPIRATION_SEC = var.MATCH_PREDICTION_SEARCH_RELATED_HLA_METADATA_CACHE_SLIDING_EXPIRATION_SEC
-  CONTAINER_IMAGE_TAG                                      = var.MATCH_PREDICTION_CONTAINER_IMAGE_TAG
-  CONTAINER_CPU                                            = var.MATCH_PREDICTION_CONTAINER_CPU
-  CONTAINER_MEMORY                                         = var.MATCH_PREDICTION_CONTAINER_MEMORY
-  CONTAINER_MIN_REPLICAS                                   = var.MATCH_PREDICTION_CONTAINER_MIN_REPLICAS
-  CONTAINER_MAX_REPLICAS                                   = var.MATCH_PREDICTION_CONTAINER_MAX_REPLICAS
-  CONTAINER_SCALE_RULE_MESSAGE_COUNT                       = var.MATCH_PREDICTION_CONTAINER_ACA_SCALE_RULE_MESSAGE_COUNT
-  CONTAINER_SCALE_RULE_POLLING_INTERVAL_SECONDS            = var.MATCH_PREDICTION_CONTAINER_SCALE_RULE_POLLING_INTERVAL_SECONDS
-  CONTAINER_REQUESTS_MAX_PARALLELISM                       = var.MATCH_PREDICTION_CONTAINER_REQUESTS_MAX_PARALLELISM
+  APPLICATION_INSIGHTS_LOG_LEVEL                             = var.APPLICATION_INSIGHTS_LOG_LEVEL
+  ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES                         = var.MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES
+  MAX_CACHED_FREQUENCY_SET_MEGABYTES                         = var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SET_MEGABYTES
+  SET_CACHE_EXPIRY_MINUTES                                   = var.MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES
+  DATABASE_PASSWORD                                          = var.MATCH_PREDICTION_DATABASE_PASSWORD
+  DATABASE_USERNAME                                          = var.MATCH_PREDICTION_DATABASE_USERNAME
+  IP_RESTRICTION_SETTINGS                                    = var.IP_RESTRICTION_SETTINGS
+  MAC_SOURCE                                                 = var.MAC_SOURCE
+  MATCH_PREDICTION_REQUESTS_MAX_PARALLELISM                  = var.MATCH_PREDICTION_REQUESTS_MAX_PARALLELISM
+  MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT          = var.MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT
+  MATCH_PREDICTION_RECORD_GENOTYPE_SET_READS                 = var.MATCH_PREDICTION_RECORD_GENOTYPE_SET_READS
+  MATCH_PREDICTION_WORKER_MAX_CONCURRENT_CALLS               = var.MATCH_PREDICTION_WORKER_MAX_CONCURRENT_CALLS
+  MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SET_MEGABYTES = var.MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SET_MEGABYTES
+  MATCH_PREDICTION_WORKER_SET_CACHE_EXPIRY_MINUTES           = var.MATCH_PREDICTION_WORKER_SET_CACHE_EXPIRY_MINUTES
+  MATCH_PREDICTION_WORKER_PREFETCH_COUNT                     = var.MATCH_PREDICTION_WORKER_PREFETCH_COUNT
+  MATCH_PREDICTION_WORKER_MAX_AUTO_LOCK_RENEWAL_MINUTES      = var.MATCH_PREDICTION_WORKER_MAX_AUTO_LOCK_RENEWAL_MINUTES
+  SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS                    = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
+  SERVICE_BUS_SEND_RETRY_COUNT                               = var.SERVICE_BUS_SEND_RETRY_COUNT
+  WEBSITE_RUN_FROM_PACKAGE                                   = var.WEBSITE_RUN_FROM_PACKAGE
+  SEARCH_RELATED_HLA_METADATA_CACHE_SLIDING_EXPIRATION_SEC   = var.MATCH_PREDICTION_SEARCH_RELATED_HLA_METADATA_CACHE_SLIDING_EXPIRATION_SEC
+  CONTAINER_IMAGE_TAG                                        = var.MATCH_PREDICTION_CONTAINER_IMAGE_TAG
+  CONTAINER_CPU                                              = var.MATCH_PREDICTION_CONTAINER_CPU
+  CONTAINER_MEMORY                                           = var.MATCH_PREDICTION_CONTAINER_MEMORY
+  CONTAINER_MIN_REPLICAS                                     = var.MATCH_PREDICTION_CONTAINER_MIN_REPLICAS
+  CONTAINER_MAX_REPLICAS                                     = var.MATCH_PREDICTION_CONTAINER_MAX_REPLICAS
+  CONTAINER_SCALE_RULE_MESSAGE_COUNT                         = var.MATCH_PREDICTION_CONTAINER_ACA_SCALE_RULE_MESSAGE_COUNT
+  CONTAINER_SCALE_RULE_POLLING_INTERVAL_SECONDS              = var.MATCH_PREDICTION_CONTAINER_SCALE_RULE_POLLING_INTERVAL_SECONDS
+  CONTAINER_REQUESTS_MAX_PARALLELISM                         = var.MATCH_PREDICTION_CONTAINER_REQUESTS_MAX_PARALLELISM
 
   // External SQL variables
   USE_EXTERNAL_SQL         = var.USE_EXTERNAL_SQL
@@ -319,6 +323,7 @@ module "repeat_search" {
   azure_app_configuration                = azurerm_app_configuration.atlas_app_configuration
   azure_storage                          = azurerm_storage_account.azure_storage
   donor_database_kv_ref                  = module.donor_import.sql_database.connection_string_kv_ref
+  function_apps_identity                 = azurerm_user_assigned_identity.function_apps_identity
   key_vault                              = local.key_vault_module_handoff
   mac_import_table                       = module.multiple_allele_code_lookup.storage_table
   matching_persistent_database_kv_ref    = module.matching_algorithm.sql_database.persistent_database_kv_ref
@@ -344,13 +349,20 @@ module "repeat_search" {
   MATCHING_BATCH_SIZE                                      = var.MATCHING_BATCH_SIZE
   MAX_CONCURRENT_SERVICEBUS_FUNCTIONS                      = var.REPEAT_SEARCH_MATCHING_MAX_CONCURRENT_PROCESSES_PER_INSTANCE
   MAX_SCALE_OUT                                            = var.REPEAT_SEARCH_MATCHING_MAX_SCALE_OUT
+  MAX_WAIT_FOR_ORIGINAL_RESULTS_MINUTES                    = var.REPEAT_SEARCH_MAX_WAIT_FOR_ORIGINAL_RESULTS_MINUTES
+  ORIGINAL_RESULTS_WAIT_INTERVAL_SECONDS                   = var.REPEAT_SEARCH_ORIGINAL_RESULTS_WAIT_INTERVAL_SECONDS
   REPEAT_SEARCH_RESULTS_READY_SUBSCRIPTION_NAMES           = var.SEARCH_RESULTS_READY_SUBSCRIPTION_NAMES
   RESULTS_BATCH_SIZE                                       = var.RESULTS_BATCH_SIZE
+  RESULTS_DELETE_BATCH_SIZE                                = var.REPEAT_SEARCH_RESULTS_DELETE_BATCH_SIZE
+  RESULTS_DELETE_CRON_SCHEDULE                             = var.REPEAT_SEARCH_RESULTS_DELETE_CRON_SCHEDULE
+  RESULTS_DELETE_MAX_RUN_MINUTES                           = var.REPEAT_SEARCH_RESULTS_DELETE_MAX_RUN_MINUTES
+  RESULTS_RETENTION_DAYS                                   = var.REPEAT_SEARCH_RESULTS_RETENTION_DAYS
   SEARCH_RELATED_HLA_METADATA_CACHE_SLIDING_EXPIRATION_SEC = var.REPEAT_SEARCH_SEARCH_RELATED_HLA_METADATA_CACHE_SLIDING_EXPIRATION_SEC
   SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS                  = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
   SERVICE_BUS_SEND_RETRY_COUNT                             = var.SERVICE_BUS_SEND_RETRY_COUNT
   STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_BATCHSIZE         = var.STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_BATCHSIZE
   STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_TIMEOUT           = var.STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_TIMEOUT
+  STORE_ORIGINAL_SEARCH_RESULTS_CHUNK_SIZE                 = var.STORE_ORIGINAL_SEARCH_RESULTS_CHUNK_SIZE
 
   // External SQL variables
   USE_EXTERNAL_SQL         = var.USE_EXTERNAL_SQL
@@ -379,6 +391,7 @@ module "search_tracking" {
   application_insights    = azurerm_application_insights.atlas
   app_service_plan        = azurerm_service_plan.atlas-elastic-plan
   azure_app_configuration = azurerm_app_configuration.atlas_app_configuration
+  function_apps_identity  = azurerm_user_assigned_identity.function_apps_identity
   key_vault               = local.key_vault_module_handoff
   servicebus_namespace    = azurerm_servicebus_namespace.general
   shared_function_storage = azurerm_storage_account.function_storage
@@ -387,7 +400,6 @@ module "search_tracking" {
 
   // Release variables
   APPLICATION_INSIGHTS_LOG_LEVEL = var.APPLICATION_INSIGHTS_LOG_LEVEL
-  AUTOMAPPER_LICENSE_KEY         = var.AUTOMAPPER_LICENSE_KEY
   DATABASE_PASSWORD              = var.SEARCH_TRACKING_DATABASE_PASSWORD
   DATABASE_USERNAME              = var.SEARCH_TRACKING_DATABASE_USERNAME
   IP_RESTRICTION_SETTINGS        = var.IP_RESTRICTION_SETTINGS

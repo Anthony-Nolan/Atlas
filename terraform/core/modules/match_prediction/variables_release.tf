@@ -5,7 +5,8 @@ variable "APPLICATION_INSIGHTS_LOG_LEVEL" {
 }
 
 variable "DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "DATABASE_USERNAME" {
@@ -25,7 +26,7 @@ variable "ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES" {
   type = number
 }
 
-variable "MAX_CACHED_FREQUENCY_SETS" {
+variable "MAX_CACHED_FREQUENCY_SET_MEGABYTES" {
   type = number
 }
 
@@ -49,7 +50,7 @@ variable "MATCH_PREDICTION_WORKER_MAX_CONCURRENT_CALLS" {
   type = number
 }
 
-variable "MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SETS" {
+variable "MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SET_MEGABYTES" {
   type = number
 }
 

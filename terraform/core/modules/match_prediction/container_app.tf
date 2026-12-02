@@ -15,7 +15,7 @@ resource "azurerm_container_app" "atlas_match_prediction" {
   // by the depends_on on the module block.
   identity {
     type         = "UserAssigned"
-    identity_ids = [var.aca_identity.id, var.key_vault.function_apps_identity_id]
+    identity_ids = [var.aca_identity.id, var.function_apps_identity.id]
   }
 
   template {
@@ -111,6 +111,10 @@ resource "azurerm_container_app" "atlas_match_prediction" {
         value = azurerm_servicebus_subscription.parallel-match-prediction-request-runner.name
       }
       env {
+        name  = "MatchPredictionWorker__RequestsMaxDeliveryCount"
+        value = tostring(azurerm_servicebus_subscription.parallel-match-prediction-request-runner.max_delivery_count)
+      }
+      env {
         name  = "MatchPredictionRequests__RequestsTopic"
         value = azurerm_servicebus_topic.parallel-match-prediction-requests.name
       }
@@ -131,12 +135,28 @@ resource "azurerm_container_app" "atlas_match_prediction" {
         value = tostring(var.MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT)
       }
       env {
+        name  = "DistributedCache__ConnectionString"
+        value = var.distributed_cache.connection_string
+      }
+      env {
+        name  = "DistributedCache__Enabled"
+        value = tostring(var.distributed_cache.enabled)
+      }
+      env {
+        name  = "DistributedCache__ManagedIdentityClientId"
+        value = var.function_apps_identity.client_id
+      }
+      env {
         name  = "GenotypeSetReadRecording__Enabled"
         value = tostring(var.MATCH_PREDICTION_RECORD_GENOTYPE_SET_READS)
       }
       env {
-        name  = "HaplotypeFrequencySetCache__MaxCachedFrequencySets"
-        value = tostring(var.MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SETS)
+        name  = "HaplotypeFrequencySetCache__ActiveSetCacheExpiryMinutes"
+        value = tostring(var.ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES)
+      }
+      env {
+        name  = "HaplotypeFrequencySetCache__MaxCachedFrequencySetMegabytes"
+        value = tostring(var.MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SET_MEGABYTES)
       }
       env {
         name  = "HaplotypeFrequencySetCache__SetCacheExpiryMinutes"
@@ -260,42 +280,42 @@ resource "azurerm_container_app" "atlas_match_prediction" {
   secret {
     name                = "azure-storage-connection-string"
     key_vault_secret_id = var.key_vault.secret_ids["azure-storage-connection-string"]
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "servicebus-manage-connection-string"
     key_vault_secret_id = var.key_vault.secret_ids["servicebus-manage-connection-string"]
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "servicebus-write-only-connection-string"
     key_vault_secret_id = var.key_vault.secret_ids["servicebus-write-only-connection-string"]
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "match-prediction-sql-connection-string"
     key_vault_secret_id = azurerm_key_vault_secret.match_prediction["match-prediction-sql-connection-string"].id
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "matching-persistent-sql-connection-string"
     key_vault_secret_id = var.matching_sql_database_secret_ids.persistent
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "matching-transient-a-sql-connection-string"
     key_vault_secret_id = var.matching_sql_database_secret_ids.transient_a
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "matching-transient-b-sql-connection-string"
     key_vault_secret_id = var.matching_sql_database_secret_ids.transient_b
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 }

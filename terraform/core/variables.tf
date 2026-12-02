@@ -10,24 +10,9 @@ variable "APPLICATION_INSIGHTS_DAILY_DATA_CAP_IN_GB" {
   description = "Daily data cap in GB for Application Insights. Use TF_VAR_APPLICATION_INSIGHTS_DAILY_DATA_CAP_IN_GB environment variable to override for specific environments."
 }
 
-variable "AUTOMAPPER_LICENSE_KEY" {
-  type        = string
-  sensitive   = true
-  description = "AutoMapper commercial license key. Required from AutoMapper 15+. Supplied by the deployment pipeline."
-}
-
 variable "AZURE_CLIENT_ID" {
   type        = string
   description = "Client ID used for authenticating to manage Azure resources from code."
-}
-
-// No longer consumed by any resource: the apps read this value from the hand-seeded "azure-client-secret" Key Vault
-// secret instead. Kept declared because every environment's tfvars still sets it, and it is the source the secret is
-// seeded from - see "Key Vault bootstrap" in README_Deployment.md.
-variable "AZURE_CLIENT_SECRET" {
-  type        = string
-  sensitive   = true
-  description = "Client secret used for authenticating to manage Azure resources from code."
 }
 
 variable "AZURE_OAUTH_BASEURL" {
@@ -51,7 +36,8 @@ variable "DATABASE_SERVER_ADMIN_LOGIN" {
 }
 
 variable "DATABASE_SERVER_ADMIN_LOGIN_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "DATABASE_SERVER_AZUREAD_ADMINISTRATOR_LOGIN_USERNAME" {
@@ -87,8 +73,32 @@ variable "DATABASE_SHARED_SKU_SIZE" {
   description = "Appropriate values determined by DATABASE_SHARED_EDITION. Defaults to 'Standard', where only standard sku sizes are appropriate e.g. S0, S2, S3. Updating to 'GeneralPurpose' instead allows VCore/Serverless tiers, e.g. GP_S_Gen5_2"
 }
 
+variable "DISTRIBUTED_CACHE_ENABLED" {
+  type        = bool
+  default     = true
+  description = "Kill switch of the distributed cache: false sets DistributedCache:Enabled = false on every app that uses the cache, so no app connects to Redis. The Azure Managed Redis instance is kept either way. Changing it restarts the apps."
+}
+
+variable "DISTRIBUTED_CACHE_HIGH_AVAILABILITY_ENABLED" {
+  type        = bool
+  default     = false
+  description = "Whether the Azure Managed Redis of the distributed cache has high availability (a replica and an SLA). Enable it in production. Note that changing this recreates the instance, losing its contents, so set it before the instance is first created."
+}
+
+variable "DISTRIBUTED_CACHE_SKU_NAME" {
+  type        = string
+  default     = "Balanced_B1"
+  description = "SKU of the Azure Managed Redis of the distributed cache. Only the Balanced tier is appropriate, e.g. Balanced_B1 (1 GB), Balanced_B3 (3 GB). Scaling up is an in-place operation."
+
+  validation {
+    condition     = startswith(var.DISTRIBUTED_CACHE_SKU_NAME, "Balanced_B")
+    error_message = "DISTRIBUTED_CACHE_SKU_NAME must be a Balanced tier SKU, e.g. Balanced_B1."
+  }
+}
+
 variable "DONOR_DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "DONOR_DATABASE_USERNAME" {
@@ -271,7 +281,8 @@ variable "MAC_SOURCE" {
 }
 
 variable "MATCH_PREDICTION_DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "MATCH_PREDICTION_DATABASE_USERNAME" {
@@ -281,20 +292,20 @@ variable "MATCH_PREDICTION_DATABASE_USERNAME" {
 
 variable "MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES" {
   type        = number
-  default     = 5
-  description = "Absolute cache TTL, in minutes, for the active HaplotypeFrequencySets lookup used by the match prediction service."
+  default     = 1
+  description = "Absolute cache TTL, in minutes, for the active HaplotypeFrequencySets lookup in each app process. It is also how long an imported set can take to reach every process, and how often each process checks the row of each frequency set that it uses, to load again a set that a restore or a copy of the database replaced."
 }
 
-variable "MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SETS" {
+variable "MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SET_MEGABYTES" {
   type        = number
-  default     = 10
-  description = "Maximum number of distinct haplotype frequency sets allowed to stay resident at once in the match prediction service's per-set cache, evicting least-recently-used sets beyond this limit."
+  default     = 768
+  description = "Memory limit, in MiB, of the match prediction service's per-set cache of haplotype frequency sets in each app process, estimated from the number of haplotypes of each set. Beyond this limit, the least-recently-used sets are evicted."
 }
 
 variable "MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES" {
   type        = number
   default     = 60
-  description = "Absolute cache TTL, in minutes, for a cached haplotype frequency set's full per-haplotype frequency collection used by the match prediction service."
+  description = "Sliding cache TTL, in minutes, for a cached haplotype frequency set's full per-haplotype frequency collection used by the match prediction service: a set not used for this time is removed from the process."
 }
 
 variable "MATCH_PREDICTION_DOWNLOAD_BATCH_SIZE" {
@@ -327,16 +338,16 @@ variable "MATCH_PREDICTION_WORKER_MAX_CONCURRENT_CALLS" {
   description = "Maximum number of service bus messages (batches) the match prediction worker's ServiceBusProcessor handles concurrently per replica. Keep equal to MATCH_PREDICTION_CONTAINER_ACA_SCALE_RULE_MESSAGE_COUNT."
 }
 
-variable "MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SETS" {
+variable "MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SET_MEGABYTES" {
   type        = number
-  default     = 30
-  description = "Maximum number of haplotype frequency sets the match prediction worker keeps in memory at once (least recently used evicted). Larger than MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SETS because a search load touches many sets, and with 10 each replica loaded the same sets again and again (ATL-476). Check the memory of the match prediction container app (WorkingSetBytes) when changing it."
+  default     = 832
+  description = "Memory limit, in MiB, of the haplotype frequency sets the match prediction worker keeps in memory at once, estimated from the number of haplotypes of each set (least recently used evicted). Separate from MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SET_MEGABYTES because a search load touches many sets, and with a limit of 10 sets each replica loaded the same sets again and again (ATL-476). 832 MiB holds the 30 sets that each worker replica used most in a DEV search load (at most 805 MiB), and about 35 sets of the average size. Check the memory of the match prediction container app (WorkingSetBytes) when changing it."
 }
 
 variable "MATCH_PREDICTION_WORKER_SET_CACHE_EXPIRY_MINUTES" {
   type        = number
   default     = 1440
-  description = "Absolute cache TTL, in minutes, for a haplotype frequency set in the match prediction worker. A day: sets change only on import, and the active set lookup (MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES) picks up a new set. The other hosts, including the precompute worker, use MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES."
+  description = "Sliding cache TTL, in minutes, for a haplotype frequency set in the match prediction worker: a set not used for this time is removed. A day: sets change only on import, and the active set lookup (MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES) picks up a new set. The other hosts, including the precompute worker, use MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES."
 }
 
 variable "MATCH_PREDICTION_WORKER_PREFETCH_COUNT" {
@@ -536,7 +547,8 @@ variable "MATCHING_DATABASE_OPERATION_POLLING_INTERVAL_MILLISECONDS" {
 }
 
 variable "MATCHING_DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "MATCHING_DATABASE_STORAGE_ALERT_THRESHOLD_PERCENT" {
@@ -597,7 +609,8 @@ variable "MATCHING_MESSAGING_BUS_DONOR_CRON_SCHEDULE" {
 }
 
 variable "MATCHING_PASSWORD_FOR_DONOR_IMPORT_DATABASE" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "MATCHING_USERNAME_FOR_DONOR_IMPORT_DATABASE" {
@@ -653,7 +666,8 @@ variable "ORCHESTRATION_PARALLEL_MATCH_PREDICTION_BATCH_SIZE" {
 }
 
 variable "REPEAT_SEARCH_DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "REPEAT_SEARCH_DATABASE_USERNAME" {
@@ -673,6 +687,47 @@ variable "REPEAT_SEARCH_MATCHING_MAX_SCALE_OUT" {
   description = "The maximum number of instances of the repeat search's matching algorithm that can be scaled out."
 }
 
+variable "REPEAT_SEARCH_MAX_WAIT_FOR_ORIGINAL_RESULTS_MINUTES" {
+  type        = number
+  default     = 1440
+  description = "How long a repeat search waits for the results of its original search to be stored, from its first request, in minutes. After this time, the repeat search fails with a validation error. 0 turns the wait off."
+}
+
+variable "REPEAT_SEARCH_ORIGINAL_RESULTS_WAIT_INTERVAL_SECONDS" {
+  type        = number
+  default     = 300
+  description = "While a repeat search waits for the results of its original search to be stored, how often it checks again, in seconds."
+}
+
+variable "REPEAT_SEARCH_RESULTS_DELETE_BATCH_SIZE" {
+  type        = number
+  default     = 4000
+  description = "Number of donor codes that the repeat search retention job deletes in one statement. It must be 1 or more. Keep it below 5,000: at 5,000 locks in one statement, SQL Server tries to lock the whole SearchResults table, which would stop the stores and repeat searches that write to it."
+
+  validation {
+    condition     = var.REPEAT_SEARCH_RESULTS_DELETE_BATCH_SIZE >= 1
+    error_message = "REPEAT_SEARCH_RESULTS_DELETE_BATCH_SIZE must be 1 or more. To turn the retention job off, set REPEAT_SEARCH_RESULTS_RETENTION_DAYS to 0."
+  }
+}
+
+variable "REPEAT_SEARCH_RESULTS_DELETE_CRON_SCHEDULE" {
+  type        = string
+  default     = "0 0 3 * * *"
+  description = "When the repeat search retention job runs (NCRONTAB, UTC). The default, 03:00 every day, keeps it away from the nightly WMDA repeat searches at about 01:00."
+}
+
+variable "REPEAT_SEARCH_RESULTS_DELETE_MAX_RUN_MINUTES" {
+  type        = number
+  default     = 180
+  description = "The repeat search retention job stops after this number of minutes, at the end of a batch. The next run continues the set that it was deleting."
+}
+
+variable "REPEAT_SEARCH_RESULTS_RETENTION_DAYS" {
+  type        = number
+  default     = 0
+  description = "The repeat search retention job deletes the stored result sets of original searches that have not been used (stored or repeated) for this number of days. A repeat search of a deleted set fails with a validation error. 0 turns the job off, which is the default: a delete cannot be undone, so set it only when the retention is agreed for the installation."
+}
+
 variable "RESULTS_BATCH_SIZE" {
   type        = number
   default     = 0
@@ -686,7 +741,8 @@ variable "SEARCH_RESULTS_READY_SUBSCRIPTION_NAMES" {
 }
 
 variable "SEARCH_TRACKING_DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "SEARCH_TRACKING_DATABASE_USERNAME" {
@@ -715,13 +771,7 @@ variable "SHOULD_BATCH_RESULTS" {
 variable "DEFAULT_PARALLEL_MATCH_PREDICTION" {
   type        = bool
   default     = false
-  description = "Master switch for the parallel ACA Worker path. When false, all searches take the legacy sequential Durable orchestrator path regardless of PARALLEL_MATCH_PREDICTION_REQUEST_PERCENTAGE; when true, that percentage of searches take the parallel path. The value on the request itself is not used."
-}
-
-variable "PARALLEL_MATCH_PREDICTION_REQUEST_PERCENTAGE" {
-  type        = number
-  default     = 0
-  description = "Canary throttle (0-100) applied only when DEFAULT_PARALLEL_MATCH_PREDICTION is true: this percentage of searches take the parallel ACA Worker path and the rest fall back to the legacy sequential Durable orchestrator path. No effect when the master switch is false. Defaults to 0 (no searches take the parallel path)."
+  description = "The switch for the parallel ACA Worker match prediction path, read by the Atlas Public API when it accepts a search or a repeat search. When true, a search that leaves ParallelMatchPrediction empty takes the parallel path. When false, it takes the legacy sequential Durable orchestrator path. A search request that sets ParallelMatchPrediction keeps its value."
 }
 
 variable "DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS" {
@@ -744,13 +794,19 @@ variable "USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE" {
 variable "STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_BATCHSIZE" {
   type        = number
   default     = 10000
-  description = "Batch size for bulk copying repeat search results to the database"
+  description = "Batch size for bulk copying repeat search results to the database: the number of rows sent and committed at a time. Keep STORE_ORIGINAL_SEARCH_RESULTS_CHUNK_SIZE equal to it."
 }
 
 variable "STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_TIMEOUT" {
   type        = number
-  default     = 30
-  description = "Timeout for bulk copying repeat search results to the database, in seconds"
+  default     = 300
+  description = "Timeout for bulk copying repeat search results to the database, in seconds. It applies to the bulk copy of each chunk of an original search result set (see STORE_ORIGINAL_SEARCH_RESULTS_CHUNK_SIZE), to the batched delete of the rows of a set that a new delivery takes over, to each delete batch of the retention job (see REPEAT_SEARCH_RESULTS_DELETE_BATCH_SIZE), and to the inserts of a repeat search. On a large SearchResults table, a chunk of 10,000 rows can take more than 30 seconds, because each new row is written to a random page of the unique index on (ExternalDonorCode, CanonicalResultSetId)."
+}
+
+variable "STORE_ORIGINAL_SEARCH_RESULTS_CHUNK_SIZE" {
+  type        = number
+  default     = 10000
+  description = "Number of donor codes in each chunk when the repeat search app stores the results of an original search: how many donor codes the app holds in memory at once. Each chunk is inserted with its own bulk copy, which commits every STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_BATCHSIZE rows. Keep the two equal, so that each chunk is one commit."
 }
 
 variable "TERRAFORM_RESOURCE_GROUP_NAME" {

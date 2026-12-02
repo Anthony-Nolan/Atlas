@@ -17,10 +17,10 @@ resource "azurerm_windows_function_app" "atlas_match_prediction_function" {
   // this identity read the vault lives in the root module, so it is ordered by the depends_on on the module block.
   identity {
     type         = "UserAssigned"
-    identity_ids = [var.key_vault.function_apps_identity_id]
+    identity_ids = [var.function_apps_identity.id]
   }
 
-  key_vault_reference_identity_id = var.key_vault.function_apps_identity_id
+  key_vault_reference_identity_id = var.function_apps_identity.id
 
   tags = var.general.common_tags
 
@@ -30,10 +30,14 @@ resource "azurerm_windows_function_app" "atlas_match_prediction_function" {
     "AzureStorage:ConnectionString"                    = var.key_vault.secret_refs["azure-storage-connection-string"]
     "AzureStorage:MatchPredictionResultsBlobContainer" = azurerm_storage_container.match_prediction_results_container.name
 
+    "DistributedCache:ConnectionString"        = var.distributed_cache.connection_string
+    "DistributedCache:Enabled"                 = var.distributed_cache.enabled
+    "DistributedCache:ManagedIdentityClientId" = var.function_apps_identity.client_id
+
     "HlaMetadataDictionary:AzureStorageConnectionString"                          = var.key_vault.secret_refs["azure-storage-connection-string"]
     "HlaMetadataDictionary:SearchRelatedMetadata:CacheSlidingExpirationInSeconds" = var.SEARCH_RELATED_HLA_METADATA_CACHE_SLIDING_EXPIRATION_SEC
     "HaplotypeFrequencySetCache:ActiveSetCacheExpiryMinutes"                      = var.ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES
-    "HaplotypeFrequencySetCache:MaxCachedFrequencySets"                           = var.MAX_CACHED_FREQUENCY_SETS
+    "HaplotypeFrequencySetCache:MaxCachedFrequencySetMegabytes"                   = var.MAX_CACHED_FREQUENCY_SET_MEGABYTES
     "HaplotypeFrequencySetCache:SetCacheExpiryMinutes"                            = var.SET_CACHE_EXPIRY_MINUTES
 
     "GenotypeImputation:MaximumExpandedGenotypesPerInput" = var.MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT
@@ -83,6 +87,7 @@ resource "azurerm_windows_function_app" "atlas_match_prediction_function" {
     pre_warmed_instance_count = 1
     app_scale_limit           = 1
 
+    use_32_bit_worker       = false
     ftps_state              = "AllAllowed"
     scm_minimum_tls_version = "1.2"
   }
