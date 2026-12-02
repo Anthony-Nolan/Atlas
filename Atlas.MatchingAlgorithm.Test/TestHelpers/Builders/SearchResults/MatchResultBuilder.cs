@@ -26,6 +26,13 @@ namespace Atlas.MatchingAlgorithm.Test.TestHelpers.Builders.SearchResults
             };
         }
 
+        public MatchResultBuilder WithDonorId(int donorId)
+        {
+            matchResult.DonorId = donorId;
+            matchResult.DonorInfo.DonorId = donorId;
+            return this;
+        }
+
         public MatchResultBuilder WithMatchCountAtLocus(Locus locus, int matchCount)
         {
             var locusMatchDetails = matchResult.MatchDetails.GetLocus(locus) ?? new LocusMatchDetails();

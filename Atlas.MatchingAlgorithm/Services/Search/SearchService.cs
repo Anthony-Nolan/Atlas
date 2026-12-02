@@ -73,6 +73,8 @@ namespace Atlas.MatchingAlgorithm.Services.Search
             // If memory continues to be a concern on large datasets, it wouldn't be much work from here to stream results to file so we don't even need to store all results in memory! Though
             // to do so would be to remove ranking of results, and may cause issues down the line where all results *do* need to be loaded into memory.
             var scoredMatches = await scoringService.StreamScoring(request);
+            // Keeps the best-ranked row of a donor whose HLA changed between sub-searches.
+            // RunSubSearches already dropped the rows with the same HLA.
             var reifiedScoredMatches = scoredMatches.DistinctBy(m => m.MatchResult.DonorId).ToList();
             searchLogger.SendTrace($"Via {splitSearch.Count} sub-searches, matched {reifiedScoredMatches.Count} donors total.");
 
@@ -84,14 +86,50 @@ namespace Atlas.MatchingAlgorithm.Services.Search
         {
             await searchTrackingEventPublisher.ProcessCoreMatchingStarted();
 
+            // Sub-searches overlap, so one donor can be found by more than one sub-search.
+            // A later row of a donor with the same HLA as its previous row gets the same scores, so it is dropped here, before scoring.
+            // A later row with other HLA (the donor was updated between two sub-searches) is kept, and its HLA replaces the stored one.
+            // The ranking and DistinctBy in Search then choose between the rows of that donor.
+            // The dictionary holds a fingerprint of the HLA, not the HLA object: a read that only counts the rows does not keep them in memory.
+            // Made inside the iterator, so each read of the stream starts empty: the scoring service can read the stream more than once.
+            // One sub-search returns each donor once, so a search that is not split has no duplicate rows, and does not do this check.
+            var removeDuplicateRows = splitSearch.Count > 1;
+            var hlaFingerprintByDonorId = new Dictionary<int, long>();
+            var droppedRowCount = 0;
+            var changedHlaRowCount = 0;
+
             foreach (var subSearch in splitSearch)
             {
                 var criteria = new MatchCriteria { AlleleLevelMatchCriteria = subSearch, NonHlaFilteringCriteria = nonHlaFilteringCriteria };
                 var subSearchResults = matchingService.GetMatches(criteria, cutOffDate);
                 await foreach (var result in subSearchResults)
                 {
+                    if (removeDuplicateRows)
+                    {
+                        var hlaFingerprint = HlaTypingFingerprint.Compute(result.DonorInfo.HlaNames);
+                        if (hlaFingerprintByDonorId.TryGetValue(result.DonorId, out var storedHlaFingerprint))
+                        {
+                            if (storedHlaFingerprint == hlaFingerprint)
+                            {
+                                droppedRowCount++;
+                                continue;
+                            }
+
+                            changedHlaRowCount++;
+                        }
+
+                        hlaFingerprintByDonorId[result.DonorId] = hlaFingerprint;
+                    }
+
                     yield return result;
                 }
+            }
+
+            if (removeDuplicateRows)
+            {
+                searchLogger.SendTrace(
+                    $"Removed {droppedRowCount} duplicate rows of donors that an earlier sub-search found with the same HLA. " +
+                    $"Kept {changedHlaRowCount} later rows of donors whose HLA changed between sub-searches.");
             }
 
             await searchTrackingEventPublisher.ProcessCoreMatchingEnded();
