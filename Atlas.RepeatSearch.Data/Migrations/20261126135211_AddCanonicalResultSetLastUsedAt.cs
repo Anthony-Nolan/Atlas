@@ -28,6 +28,8 @@ namespace Atlas.RepeatSearch.Data.Migrations
                 nullable: false,
                 defaultValueSql: "SYSDATETIMEOFFSET()");
 
+            // The release runs the idempotent migration script, where this whole migration is one batch: SQL Server compiles the batch
+            // before it adds the column. So every statement that names LastUsedAt is dynamic SQL, compiled only when it runs.
             // The SearchTracking schema is in the same database, but a new database can have no search tracking tables yet: its sets
             // table is empty then. The statements that read search tracking are dynamic SQL, so that they are compiled only if the table exists.
             // RequestTimeUtc is datetime2 in UTC: it converts to datetimeoffset with offset +00:00.
@@ -42,14 +44,17 @@ namespace Atlas.RepeatSearch.Data.Migrations
                         N'@start datetimeoffset OUTPUT',
                         @start = @searchTrackingStart OUTPUT;
 
-                UPDATE crs
-                SET LastUsedAt = COALESCE(history.LastRepeatSearch, @searchTrackingStart, crs.LastUsedAt)
-                FROM RepeatSearch.CanonicalResultSets crs
-                LEFT JOIN (
-                    SELECT OriginalSearchRequestId, MAX(DateCreated) AS LastRepeatSearch
-                    FROM RepeatSearch.RepeatSearchHistoryRecords
-                    GROUP BY OriginalSearchRequestId
-                ) history ON history.OriginalSearchRequestId = crs.OriginalSearchRequestId;
+                EXEC sp_executesql N'
+                    UPDATE crs
+                    SET LastUsedAt = COALESCE(history.LastRepeatSearch, @searchTrackingStart, crs.LastUsedAt)
+                    FROM RepeatSearch.CanonicalResultSets crs
+                    LEFT JOIN (
+                        SELECT OriginalSearchRequestId, MAX(DateCreated) AS LastRepeatSearch
+                        FROM RepeatSearch.RepeatSearchHistoryRecords
+                        GROUP BY OriginalSearchRequestId
+                    ) history ON history.OriginalSearchRequestId = crs.OriginalSearchRequestId',
+                    N'@searchTrackingStart datetimeoffset',
+                    @searchTrackingStart = @searchTrackingStart;
 
                 IF OBJECT_ID(N'SearchTracking.SearchRequests', N'U') IS NOT NULL
                     EXEC sp_executesql N'
