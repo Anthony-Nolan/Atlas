@@ -318,4 +318,10 @@ resource "azurerm_container_app" "atlas_match_prediction" {
     key_vault_secret_id = var.matching_sql_database_secret_ids.transient_b
     identity            = var.function_apps_identity.id
   }
+
+  // ATL-605: the 3.4 build pushes no container images, so the image tag of this build does not exist in the registry.
+  // Keep the image that DEV already runs: the container app is not used by 3.4, and the next master release sets its own image.
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
+  }
 }
