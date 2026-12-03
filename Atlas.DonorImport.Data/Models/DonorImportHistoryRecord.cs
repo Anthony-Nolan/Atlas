@@ -50,8 +50,7 @@ namespace Atlas.DonorImport.Data.Models
         public DateTime LastUpdated { get; set; }
 
         /// <summary>
-        /// The time that this upload started processing.
-        /// When retrying due to transient failures, this will be the most recent invocation, to give accurate import timing information.
+        /// The time that the first attempt to import this upload started. A retry does not change it.
         /// </summary>
         public DateTime ImportBegin { get; set; }
 

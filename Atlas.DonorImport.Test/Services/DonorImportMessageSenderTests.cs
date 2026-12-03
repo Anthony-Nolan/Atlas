@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Atlas.Client.Models.SupportMessages;
 using Atlas.Common.Notifications;
+using Atlas.DonorImport.ApplicationInsights;
 using Atlas.DonorImport.FileSchema.Models;
 using Atlas.DonorImport.Logger;
 using Atlas.DonorImport.Services;
@@ -50,7 +51,8 @@ namespace Atlas.DonorImport.Test.Services
             donorImportSettings = new DonorImportSettings { AllowFullModeImport = true };
 
             donorFileImporter = new DonorFileImporter(fileParser, donorRecordChangeApplier, donorImportFileHistoryService, notificationSender,
-                donorLogService, donorUpdateCategoriser, new DonorImportLoggingContext(), logger, donorImportMessageSender, donorImportSettings);
+                donorLogService, donorUpdateCategoriser, new DonorImportLoggingContext(), logger, donorImportMessageSender, donorImportSettings,
+                Substitute.For<IDonorImportEvents>(), TimeProvider.System);
         }
 
         [Test]

@@ -1,5 +1,6 @@
 using System.Reflection;
 using Atlas.Common.ApplicationInsights;
+using Atlas.DonorImport.ApplicationInsights;
 using Atlas.MatchPrediction.ExternalInterface.Settings;
 using Atlas.SearchTracking.Common.ApplicationInsights;
 using AwesomeAssertions;
@@ -54,6 +55,10 @@ internal class FunctionAppDependencyInjectionTests
     private static IEnumerable<TestCaseData> SearchTrackingApps() =>
         FunctionApps().Where(testCase =>
             testCase.Arguments[0] is FunctionApp { Name: "Functions" or "PublicApi" or "MatchingAlgorithm" or "RepeatSearch" });
+
+    /// <summary>The apps that send donor import events to Application Insights.</summary>
+    private static IEnumerable<TestCaseData> DonorImportApps() =>
+        FunctionApps().Where(testCase => testCase.Arguments[0] is FunctionApp { Name: "DonorImport" });
 
     [TestCaseSource(nameof(FunctionApps))]
     public void ServiceProvider_IsValid(FunctionApp app)
@@ -164,6 +169,19 @@ internal class FunctionAppDependencyInjectionTests
         var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
 
         initializers.Should().ContainSingle(initializer => initializer is AtlasVersionTelemetryInitializer);
+    }
+
+    /// <summary>
+    /// Without the initializer, sampling can drop the donor import events that the alerts read, and nothing else shows it.
+    /// </summary>
+    [TestCaseSource(nameof(DonorImportApps))]
+    public void TelemetryConfiguration_OfDonorImportApp_HasTheDonorImportEventsInitializer(FunctionApp app)
+    {
+        using var host = BuildHost(app);
+
+        var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
+
+        initializers.Should().ContainSingle(initializer => initializer is DonorImportEventsTelemetryInitializer);
     }
 
     private static IHost BuildHost(FunctionApp app, Action<Dictionary<string, string?>>? changeSettings = null) =>
