@@ -5,6 +5,7 @@ using Atlas.Common.Notifications;
 using Atlas.Common.ServiceBus;
 using Atlas.Common.ServiceBus.DependencyInjection;
 using Atlas.Common.Utils.Extensions;
+using Atlas.DonorImport.ApplicationInsights;
 using Atlas.DonorImport.Data;
 using Atlas.DonorImport.Data.Repositories;
 using Atlas.DonorImport.ExternalInterface.Models;
@@ -15,7 +16,9 @@ using Atlas.DonorImport.Models.Mapping;
 using Atlas.DonorImport.Services;
 using Atlas.DonorImport.Services.DonorChecker;
 using Atlas.DonorImport.Services.DonorUpdates;
+using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Atlas.DonorImport.ExternalInterface.DependencyInjection
 {
@@ -161,6 +164,8 @@ namespace Atlas.DonorImport.ExternalInterface.DependencyInjection
             services.AddScoped<IDonorUpdateMapper, DonorUpdateMapper>();
             services.AddScoped<IDonorImportMessageSender, DonorImportMessageSender>();
             services.AddScoped<IDonorImportFailuresCleaner, DonorImportFailuresCleaner>();
+            services.AddScoped<IDonorImportEvents, DonorImportEvents>();
+            services.TryAddSingleton(TimeProvider.System);
         }
 
         private static void RegisterDonorReaderServices(this IServiceCollection services)
@@ -181,6 +186,7 @@ namespace Atlas.DonorImport.ExternalInterface.DependencyInjection
             services.AddApplicationInsightsTelemetryWorkerService();
             services.AddScoped<DonorImportLoggingContext>();
             services.AddScoped(typeof(IDonorImportLogger<>), typeof(DonorImportLogger<>));
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<ITelemetryInitializer, DonorImportEventsTelemetryInitializer>());
         }
     }
 }

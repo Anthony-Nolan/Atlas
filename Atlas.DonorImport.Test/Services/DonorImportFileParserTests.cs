@@ -119,4 +119,18 @@ internal class DonorImportFileParserTests
 
         lazyParsedDonors.Invoking(donors => donors.ToList()).Should().Throw<MalformedDonorFileException>();
     }
+
+    [Test]
+    public void ReadLazyDonorUpdates_CollectsDistinctRegistryCodesInOrdinalOrder()
+    {
+        var donors = DonorUpdateBuilder.New
+            .WithSequence(donor => donor.RegistryCode, new[] { "B", "A", "B", null, "" })
+            .Build(5);
+        var fileStream = DonorImportFileContentsBuilder.New.WithDonors(donors.ToArray()).Build().ToStream();
+        var lazyFile = donorImportFileParser.PrepareToLazilyParseDonorUpdates(fileStream);
+
+        lazyFile.ReadLazyDonorUpdates().ToList();
+
+        lazyFile.RegistryCodes.Should().Equal("A", "B");
+    }
 }

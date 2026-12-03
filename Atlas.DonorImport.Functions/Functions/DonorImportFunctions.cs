@@ -2,7 +2,6 @@ using System.IO;
 using System.Threading.Tasks;
 using Atlas.Common.AzureEventGrid;
 using Atlas.DonorImport.ExternalInterface.Models;
-using Atlas.DonorImport.FileSchema.Models;
 using Atlas.DonorImport.Services;
 using Microsoft.Azure.Functions.Worker;
 
@@ -12,18 +11,15 @@ namespace Atlas.DonorImport.Functions.Functions
     {
         private readonly IDonorFileImporter donorFileImporter;
         private readonly IDonorImportFileHistoryService donorHistoryService;
-        private readonly IDonorImportMessageSender donorImportMessageSender;
         private readonly IDonorImportFailuresCleaner donorImportFailuresCleaner;
 
         public DonorImportFunctions(
             IDonorFileImporter donorFileImporter,
             IDonorImportFileHistoryService donorHistoryService,
-            IDonorImportMessageSender donorImportMessageSender,
             IDonorImportFailuresCleaner donorImportFailuresCleaner)
         {
             this.donorFileImporter = donorFileImporter;
             this.donorHistoryService = donorHistoryService;
-            this.donorImportMessageSender = donorImportMessageSender;
             this.donorImportFailuresCleaner = donorImportFailuresCleaner;
         }
 
@@ -60,7 +56,7 @@ namespace Atlas.DonorImport.Functions.Functions
                 Connection = "MessagingServiceBus:ConnectionString")]
             EventGridSchema blobCreatedEvent)
         {
-            await donorImportMessageSender.SendFailureMessage(blobCreatedEvent.Subject, ImportFailureReason.RequestDeadlettered, string.Empty);
+            await donorFileImporter.HandleDeadLetteredFile(blobCreatedEvent.Subject, blobCreatedEvent.EventTime.UtcDateTime);
         }
 
         [Function(nameof(DeleteDonorImportFailures))]
