@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Atlas.Client.Models.SupportMessages;
 using Atlas.Common.ApplicationInsights;
 using Atlas.Common.Notifications;
+using Atlas.DonorImport.ApplicationInsights;
 using Atlas.DonorImport.Data.Models;
 using Atlas.DonorImport.Data.Repositories;
 using Atlas.DonorImport.Exceptions;
@@ -21,28 +22,34 @@ namespace Atlas.DonorImport.Services
         public Task SendNotificationForStalledImports();
     }
     
-    public class DonorImportFileHistoryService : IDonorImportFileHistoryService
+    internal class DonorImportFileHistoryService : IDonorImportFileHistoryService
     {
         private readonly IDonorImportHistoryRepository repository;
         private readonly INotificationSender notificationSender;
         private readonly TimeSpan durationToCheckForStalledFiles;
         private readonly IAtlasLogger logger;
+        private readonly IDonorImportEvents donorImportEvents;
+        private readonly TimeProvider timeProvider;
 
         public DonorImportFileHistoryService(
             IDonorImportHistoryRepository repository,
             INotificationSender notificationSender,
             DonorImportSettings donorImportSettings,
-            IAtlasLogger logger)
+            IAtlasLogger logger,
+            IDonorImportEvents donorImportEvents,
+            TimeProvider timeProvider)
         {
             this.repository = repository;
             this.notificationSender = notificationSender;
             this.durationToCheckForStalledFiles = new TimeSpan(donorImportSettings.HoursToCheckStalledFiles, 0, 0);
             this.logger = logger;
+            this.donorImportEvents = donorImportEvents;
+            this.timeProvider = timeProvider;
         }
 
         public async Task<DonorImportHistoryRecord> RegisterStartOfDonorImport(DonorImportFile donorFile)
         {
-            var filename = GetFileNameFromLocation(donorFile.FileLocation);
+            var filename = DonorImportFileName.FromLocation(donorFile.FileLocation);
             var importRecord = await repository.GetFileIfExists(filename, donorFile.UploadTime);
 
             // ReSharper disable once SwitchStatementHandlesSomeKnownEnumValuesWithDefault
@@ -76,7 +83,7 @@ namespace Atlas.DonorImport.Services
 
         public async Task RegisterSuccessfulBatchImport(DonorImportFile donorFile, int importedCount, int failedCount)
         {
-            var filename = GetFileNameFromLocation(donorFile.FileLocation);
+            var filename = DonorImportFileName.FromLocation(donorFile.FileLocation);
             await repository.IncrementImportedDonorCount(filename, donorFile.UploadTime, importedCount, failedCount);
         }
 
@@ -91,6 +98,10 @@ namespace Atlas.DonorImport.Services
             foreach (var record in results)
             {
                 await repository.UpdateDonorImportState(record.Filename, record.UploadTime, DonorImportState.Stalled);
+                donorImportEvents.SendFileStalled(
+                    record.Filename,
+                    record.UploadTime,
+                    timeProvider.GetUtcNow().UtcDateTime - record.ImportBegin);
                 await notificationSender.SendAlert(
                     "Long running Donor Import File Found",
                     $"The file with name {record.Filename} is recorded as Started and was uploaded at {record.UploadTime}. Manual investigation is recommended. This is likely caused by either a system interruption, or a function timeout.",
@@ -106,14 +117,8 @@ namespace Atlas.DonorImport.Services
 
         private async Task UpdateDonorImportRecord(DonorImportFile donorFile, DonorImportState state)
         {
-            var filename = GetFileNameFromLocation(donorFile.FileLocation);
+            var filename = DonorImportFileName.FromLocation(donorFile.FileLocation);
             await repository.UpdateDonorImportState(filename, donorFile.UploadTime, state);
-        }
-        
-        private static string GetFileNameFromLocation(string location)
-        {
-            var i = location.LastIndexOf('/');
-            return location.Substring(i + 1);
         }
     }
 }
