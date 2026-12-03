@@ -697,8 +697,10 @@ same patient can use different methods:
   (`AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets`) and the share
   (`AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage`). It does not reuse the method of the original
   search.
-- A rerun with `Atlas.Utilities.RerunFailedSearches` is always computed live. The utility clears the stored value, and
-  the rerun does not pass through the Public API.
+- A rerun with `Atlas.Utilities.RerunFailedSearches` is computed live. The utility clears the stored value, and the
+  rerun does not pass through the Public API. The exception is a repeat search that failed after it changed its stored
+  result set: the utility reruns only its match prediction, which keeps the method chosen for the repeat search (see
+  [below](#rerunning-a-repeat-search-that-failed-after-matching)).
 
 The stored sets should be the same as the live sets, but the probabilities can differ slightly, for this reason
 alone. To see the method of a search, read `IsPrecomputedMatchPrediction` in `[SearchTracking].[SearchRequestMatchPredictions]`
@@ -714,11 +716,26 @@ repeat search, but the stored set has already changed.
 
 A delivery of a repeat search request whose repeat search id has a history row sends no results. It logs the warning
 "Repeat search id: ... is already recorded ...". Running the repeat search again would compare with the changed set, so
-the removed donors would be missing from its results. This also applies to `Atlas.Utilities.RerunFailedSearches`: the
-utility sends the request again with the same repeat search id and prints "re-submitting repeat ...", but the repeat
-search sends no results. The `--only-parallel-failures` option selects exactly these repeat searches.
+the removed donors would be missing from its results. So only the match prediction of such a repeat search must be run
+again, on the results that its matching already uploaded.
 
-To rerun only the match prediction of such a repeat search, on the results that its matching already uploaded:
+`Atlas.Utilities.RerunFailedSearches` does this for you. For each failed repeat search, it checks
+`[RepeatSearch].[RepeatSearchHistoryRecords]` (setting `Rerun:RepeatSearchConnectionString`):
+- No history row: it sends the request again, and prints "re-submitting repeat ...: request sent again".
+- A history row: it does not send the request. It finds the matching results notification of the repeat search in the
+  `audit` subscription of `repeat-search-matching-results-ready` and sends a copy to the topic, with
+  `SearchRequest.ParallelMatchPrediction` set to the `--forced-parallel` value. It prints "... matching results
+  notification ... sent again ...". Match prediction runs again with the first results, and the consumer gets the
+  results after the earlier failure notification.
+- A history row, but the notification is no longer in `audit`: it sends nothing, and prints "SKIPPED repeat ...". This
+  repeat search cannot be rerun.
+
+At the end it prints how many repeat searches had their request sent again, their notification sent again, or were
+skipped.
+
+The manual steps below do the same as the utility for one repeat search. Use them when you cannot run the utility. The
+`audit` subscription keeps messages for a limited time only, so if the utility skipped the repeat search, these steps
+will not find the notification either:
 1. Check that the repeat search has a history row:
    ```sql
    SELECT * FROM [RepeatSearch].[RepeatSearchHistoryRecords] WHERE RepeatSearchRequestId = '<repeat search id>';

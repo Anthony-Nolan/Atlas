@@ -1,8 +1,10 @@
 using Atlas.Client.Models.Search.Requests;
+using Atlas.Client.Models.Search.Results.Matching;
 using Atlas.MatchingAlgorithm.Common.Models;
 using Atlas.RepeatSearch.Models;
 using Azure.Messaging.ServiceBus;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Atlas.Utilities.RerunFailedSearches
 {
@@ -11,6 +13,12 @@ namespace Atlas.Utilities.RerunFailedSearches
         Task ResubmitSearch(string originalSearchIdentifier, string requestJson, bool forcedParallelMatchPrediction);
 
         Task ResubmitRepeatSearch(string repeatSearchIdentifier, string originalSearchIdentifier, string requestJson, bool forcedParallelMatchPrediction);
+
+        /// <summary>
+        /// Sends a copy of the matching results notification of a repeat search to the repeat search matching results topic, so
+        /// that match prediction runs again on the results that the matching of the repeat search already uploaded.
+        /// </summary>
+        Task ResendRepeatSearchMatchingResultsNotification(MatchingResultsNotificationMessage notification, bool forcedParallelMatchPrediction);
     }
 
     /// <summary>
@@ -77,6 +85,38 @@ namespace Atlas.Utilities.RerunFailedSearches
 
             await using var sender = client.CreateSender(settings.RepeatSearchRequestsTopic);
             await sender.SendMessageAsync(message);
+        }
+
+        public async Task ResendRepeatSearchMatchingResultsNotification(MatchingResultsNotificationMessage notification, bool forcedParallelMatchPrediction)
+        {
+            var body = WithParallelMatchPrediction(notification.Body, forcedParallelMatchPrediction);
+            var message = new ServiceBusMessage(BinaryData.FromString(body));
+            foreach (var (key, value) in notification.ApplicationProperties)
+            {
+                message.ApplicationProperties.Add(key, value);
+            }
+
+            await using var sender = client.CreateSender(settings.RepeatSearchMatchingResultsTopic);
+            await sender.SendMessageAsync(message);
+        }
+
+        /// <summary>
+        /// Match prediction chooses its path from <c>SearchRequest.ParallelMatchPrediction</c> in the matching results notification,
+        /// so the forced value is written there. Only that value changes: the rest of the body stays as the repeat search sent it.
+        /// <c>UsePrecomputedGenotypeSets</c> is not cleared, unlike in a resent request: match prediction reads it from the
+        /// matching results file, which was written when the matching ran. Clearing it in the notification would not change what
+        /// match prediction does; it would only make the search tracking record the wrong method.
+        /// </summary>
+        public static string WithParallelMatchPrediction(string notificationJson, bool forcedParallelMatchPrediction)
+        {
+            var notification = JObject.Parse(notificationJson);
+            if (notification[nameof(MatchingResultsNotification.SearchRequest)] is not JObject searchRequest)
+            {
+                throw new InvalidOperationException("The matching results notification has no SearchRequest.");
+            }
+
+            searchRequest[nameof(SearchRequest.ParallelMatchPrediction)] = forcedParallelMatchPrediction;
+            return notification.ToString(Formatting.None);
         }
 
         /// <summary>
