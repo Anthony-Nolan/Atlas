@@ -54,6 +54,7 @@ namespace Atlas.SearchTracking.Data.Repositories
             matchingAlgorithmAttempt.CompletionTimeUtc = matchingAlgorithmCompletedEvent.CompletionTimeUtc;
             matchingAlgorithmAttempt.IsSuccessful = matchingAlgorithmCompletedEvent.CompletionDetails.IsSuccessful;
             matchingAlgorithmAttempt.FailureInfo_Type = matchingAlgorithmCompletedEvent.CompletionDetails.FailureInfo?.Type;
+            matchingAlgorithmAttempt.FailureInfo_Stage = matchingAlgorithmCompletedEvent.CompletionDetails.FailureInfo?.Stage;
             matchingAlgorithmAttempt.FailureInfo_Message = matchingAlgorithmCompletedEvent.CompletionDetails.FailureInfo?.Message;
             matchingAlgorithmAttempt.FailureInfo_ExceptionStacktrace =
                 matchingAlgorithmCompletedEvent.CompletionDetails.FailureInfo?.ExceptionStacktrace;

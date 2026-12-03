@@ -5,6 +5,7 @@ using Atlas.SearchTracking.Data.Models;
 using Atlas.SearchTracking.Data.Repositories;
 using Atlas.SearchTracking.Data.Test.Builders;
 using Atlas.SearchTracking.Data.Test.TestHelpers;
+using AutoFixture;
 using AwesomeAssertions;
 using NUnit.Framework;
 
@@ -15,6 +16,7 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
 
         private ISearchRequestMatchingAlgorithmAttemptsRepository searchRequestMatchingAlgorithmAttemptsRepository;
         private SearchRequestMatchingAlgorithmAttempts defaultSearchRequestMatchingAlgorithmAttempts;
+        private Fixture fixture;
 
         [SetUp]
         public async Task SetUp()
@@ -23,6 +25,7 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
             searchRequestMatchingAlgorithmAttemptsRepository = new SearchRequestMatchingAlgorithmAttemptsRepository(SearchTrackingContext);
             await InitiateData();
             defaultSearchRequestMatchingAlgorithmAttempts = MatchingAlgorithmAttemptBuilder.Default.Build();
+            fixture = new Fixture();
         }
 
         [TearDown]
@@ -129,6 +132,27 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
 
             expectedSearchRequestMatchingAlgorithmAttemptsEntity.Should().BeEquivalentTo(
                 actualSearchRequestMatchingAlgorithmAttemptsEntity, options => options.Excluding(a => a.SearchRequest));
+        }
+
+        [Test]
+        public async Task TrackMatchingAlgorithmAttemptCompletedEvent_WhenFailed_SavesTheFailureStage()
+        {
+            await CreateDefaultMatchingAlgorithmAttempt();
+            var failureInfo = fixture.Create<MatchingAlgorithmFailureInfo>();
+            var matchingAlgorithmCompletedEvent = new MatchingAlgorithmCompletedEvent
+            {
+                SearchIdentifier = new Guid("aaaaaaaa-bbbb-cccc-dddd-000000000000"),
+                AttemptNumber = defaultSearchRequestMatchingAlgorithmAttempts.AttemptNumber,
+                CompletionTimeUtc = fixture.Create<DateTime>(),
+                CompletionDetails = new MatchingAlgorithmCompletionDetails { IsSuccessful = false, FailureInfo = failureInfo }
+            };
+
+            await searchRequestMatchingAlgorithmAttemptsRepository.TrackCompletedEvent(matchingAlgorithmCompletedEvent);
+
+            var actualSearchRequestMatchingAlgorithmAttemptsEntity = await searchRequestMatchingAlgorithmAttemptsRepository
+                .GetSearchRequestMatchingAlgorithmAttemptsById(1);
+            actualSearchRequestMatchingAlgorithmAttemptsEntity.FailureInfo_Stage.Should().Be(failureInfo.Stage);
+            actualSearchRequestMatchingAlgorithmAttemptsEntity.FailureInfo_Type.Should().Be(failureInfo.Type);
         }
 
         private async Task CreateDefaultMatchingAlgorithmAttempt()

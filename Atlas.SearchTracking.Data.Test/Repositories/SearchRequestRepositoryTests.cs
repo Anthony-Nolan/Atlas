@@ -4,6 +4,7 @@ using Atlas.SearchTracking.Common.Models;
 using Atlas.SearchTracking.Data.Repositories;
 using Atlas.SearchTracking.Data.Test.Builders;
 using Atlas.SearchTracking.Data.Test.TestHelpers;
+using AutoFixture;
 using AwesomeAssertions;
 using NUnit.Framework;
 
@@ -14,6 +15,7 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
     {
         private ISearchRequestRepository searchRequestRepository;
         private readonly Guid searchRequestId = new Guid("aaaaaaaa-bbbb-cccc-dddd-000000000000");
+        private Fixture fixture;
 
         [SetUp]
         public async Task SetUp()
@@ -21,6 +23,7 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
             await SetUpBase();
             searchRequestRepository = new SearchRequestRepository(SearchTrackingContext);
             await InitiateData();
+            fixture = new Fixture();
         }
 
         [TearDown]
@@ -117,6 +120,39 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
             actualSearchRequestEntity.Should().BeEquivalentTo(expectedSearchRequestEntity, options => options.Excluding(r => r.ResultsSentTimeUtc));
         }
 
+        [Test]
+        public async Task TrackMatchPredictionCompletedEvent_WhenFailed_SavesTheFailureStage()
+        {
+            var failureInfo = fixture.Create<MatchPredictionFailureInfo>();
+            var matchPredictionCompletedEvent = new MatchPredictionCompletedEvent
+            {
+                SearchIdentifier = searchRequestId,
+                CompletionDetails = new MatchPredictionCompletionDetails { IsSuccessful = false, FailureInfo = failureInfo }
+            };
+
+            await searchRequestRepository.TrackMatchPredictionCompletedEvent(matchPredictionCompletedEvent);
+
+            var actualSearchRequestEntity = await searchRequestRepository.GetSearchRequestByIdentifier(searchRequestId);
+            actualSearchRequestEntity.MatchPrediction_FailureInfo_Stage.Should().Be(failureInfo.Stage);
+            actualSearchRequestEntity.MatchPrediction_FailureInfo_Type.Should().Be(failureInfo.Type);
+        }
+
+        [Test]
+        public async Task TrackMatchingAlgorithmCompletedEvent_WhenFailed_SavesTheFailureStage()
+        {
+            var failureInfo = fixture.Create<MatchingAlgorithmFailureInfo>();
+            var matchingAlgorithmCompletedEvent = new MatchingAlgorithmCompletedEvent
+            {
+                SearchIdentifier = searchRequestId,
+                CompletionDetails = new MatchingAlgorithmCompletionDetails { IsSuccessful = false, FailureInfo = failureInfo }
+            };
+
+            await searchRequestRepository.TrackMatchingAlgorithmCompletedEvent(matchingAlgorithmCompletedEvent);
+
+            var actualSearchRequestEntity = await searchRequestRepository.GetSearchRequestByIdentifier(searchRequestId);
+            actualSearchRequestEntity.MatchingAlgorithm_FailureInfo_Stage.Should().Be(failureInfo.Stage);
+            actualSearchRequestEntity.MatchingAlgorithm_FailureInfo_Type.Should().Be(failureInfo.Type);
+        }
 
         [Test]
         public async Task TrackMatchingAlgorithmCompletedEvent_WhenCompleted_UpdatesSearchRequestInDb()

@@ -119,26 +119,51 @@ internal class SearchOrchestrationFunctionsTests
     }
 
     [Test]
-    public async Task SearchOrchestrator_ParallelPath_WhenDispatchFails_SendsFailureNotificationAndThrowsHandledException()
+    public async Task SearchOrchestrator_ParallelPath_WhenDispatchFails_SendsFailureNotificationAndFailedCompletion_AndThrowsHandledException()
     {
         var notification = CreateNotification(parallelMatchPrediction: true);
         SetUpSearchOrchestratorInput(notification);
-        context.CallActivityAsync(
-                Arg.Is<TaskName>(name => name.Name == nameof(SearchActivityFunctions.PrepareAndDispatchParallelMatchPredictionBatches)),
-                Arg.Any<object>(),
-                Arg.Any<TaskOptions>())
-            .Returns(Task.FromException(new InvalidOperationException(fixture.Create<string>())));
+        SetUpFailedDispatch();
+        var searchIdentifier = new Guid(notification.SearchRequestId);
 
         var act = () => functions.SearchOrchestrator(context);
 
         await act.Should().ThrowAsync<HandledOrchestrationException>();
         await AssertActivityCalled<SendFailureNotificationParameters>(
             nameof(SearchActivityFunctions.SendFailureNotification),
-            p => p.StageReached == nameof(SearchActivityFunctions.PrepareAndDispatchParallelMatchPredictionBatches)
+            p => p.StageReached == "PrepareAndDispatchParallelMatchPredictionBatches"
                  && p.SearchRequestId == notification.SearchRequestId);
         context.Received(1).SetCustomStatus(
             $"Search failed, during stage: {nameof(SearchActivityFunctions.PrepareAndDispatchParallelMatchPredictionBatches)}");
-        await AssertActivityNotCalled(nameof(SearchActivityFunctions.SendMatchPredictionProcessCompleted));
+        await AssertActivityCalled<MatchPredictionProcessCompletedParameters>(
+            nameof(SearchActivityFunctions.SendMatchPredictionProcessCompleted),
+            p => IsFailedDispatchCompletion(p)
+                 && p.SearchIdentifier == searchIdentifier
+                 && p.OriginalSearchIdentifier == null);
+    }
+
+    [Test]
+    public async Task RepeatSearchOrchestrator_ParallelPath_WhenDispatchFails_SendsFailedCompletionTrackingWithRepeatSearchIdentifiers()
+    {
+        var notification = CreateNotification(parallelMatchPrediction: true, isRepeatSearch: true);
+        context.GetInput<MatchingResultsNotification>().Returns(notification);
+        SetUpFailedDispatch();
+        var repeatSearchIdentifier = new Guid(notification.RepeatSearchRequestId);
+        var originalSearchIdentifier = new Guid(notification.SearchRequestId);
+
+        var act = () => functions.RepeatSearchOrchestrator(context);
+
+        await act.Should().ThrowAsync<HandledOrchestrationException>();
+        await AssertActivityCalled<SendFailureNotificationParameters>(
+            nameof(SearchActivityFunctions.SendFailureNotification),
+            p => p.StageReached == "PrepareAndDispatchParallelMatchPredictionBatches"
+                 && p.SearchRequestId == notification.SearchRequestId
+                 && p.RepeatSearchRequestId == notification.RepeatSearchRequestId);
+        await AssertActivityCalled<MatchPredictionProcessCompletedParameters>(
+            nameof(SearchActivityFunctions.SendMatchPredictionProcessCompleted),
+            p => IsFailedDispatchCompletion(p)
+                 && p.SearchIdentifier == repeatSearchIdentifier
+                 && p.OriginalSearchIdentifier == originalSearchIdentifier);
     }
 
     [TestCase(false)]
@@ -182,29 +207,133 @@ internal class SearchOrchestrationFunctionsTests
                  && p.SearchIdentifier == new Guid(notification.SearchRequestId));
     }
 
-    [Test]
-    public async Task SearchOrchestrator_SequentialPath_WhenStageFails_SendsCompletionTrackingWithOrchestrationFailureInfo()
+    // The expected StageReached values are literals: the search consumer gets them, so they must not change.
+    [TestCase(MatchPredictionFailureStage.PrepareMatchPredictionBatches, "PrepareMatchPredictionBatches")]
+    [TestCase(MatchPredictionFailureStage.RunMatchPredictionAlgorithm, "RunMatchPredictionAlgorithm")]
+    [TestCase(MatchPredictionFailureStage.PersistSearchResults, "PersistSearchResults")]
+    public async Task SearchOrchestrator_SequentialPath_WhenStageFails_SendsCompletionTrackingWithOrchestrationFailureInfo(
+        MatchPredictionFailureStage failingStage, string expectedStageReached)
     {
         var notification = CreateNotification(parallelMatchPrediction: false);
         SetUpSearchOrchestratorInput(notification);
-        context.CallActivityAsync<TimedResultSet<IList<string>>>(
-                Arg.Is<TaskName>(name => name.Name == nameof(SearchActivityFunctions.PrepareMatchPredictionBatches)),
-                Arg.Any<object>(),
-                Arg.Any<TaskOptions>())
-            .Returns(Task.FromException<TimedResultSet<IList<string>>>(new InvalidOperationException(fixture.Create<string>())));
+        SetUpSuccessfulSequentialMatchPrediction(requestLocationCount: 2);
+        SetUpFailedSequentialStage(failingStage);
 
         var act = () => functions.SearchOrchestrator(context);
 
         await act.Should().ThrowAsync<HandledOrchestrationException>();
         await AssertActivityCalled<SendFailureNotificationParameters>(
             nameof(SearchActivityFunctions.SendFailureNotification),
-            p => p.StageReached == nameof(SearchActivityFunctions.PrepareMatchPredictionBatches));
+            p => p.StageReached == expectedStageReached);
         await AssertActivityCalled<MatchPredictionProcessCompletedParameters>(
             nameof(SearchActivityFunctions.SendMatchPredictionProcessCompleted),
-            p => !p.IsSuccessful && p.FailureInfo.Type == MatchPredictionFailureType.OrchestrationError);
+            p => !p.IsSuccessful
+                 && p.FailureInfo.Type == MatchPredictionFailureType.OrchestrationError
+                 && p.FailureInfo.Stage == failingStage);
         await AssertActivityCalled<SearchLog>(
             nameof(SearchActivityFunctions.UploadSearchLog),
             log => !log.WasSuccessful);
+    }
+
+    [Test]
+    public async Task SearchOrchestrator_SequentialPath_WhenTrackingActivityFails_SendsCompletionTrackingWithOrchestratorStage()
+    {
+        var notification = CreateNotification(parallelMatchPrediction: false);
+        SetUpSearchOrchestratorInput(notification);
+        SetUpSuccessfulSequentialMatchPrediction(requestLocationCount: 2);
+        context.CallActivityAsync(
+                Arg.Is<TaskName>(name => name.Name == nameof(SearchActivityFunctions.SendMatchPredictionBatchProcessingStarted)),
+                Arg.Any<object>(),
+                Arg.Any<TaskOptions>())
+            .Returns(Task.FromException(new InvalidOperationException(fixture.Create<string>())));
+
+        var act = () => functions.SearchOrchestrator(context);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        await AssertActivityCalled<SendFailureNotificationParameters>(
+            nameof(SearchActivityFunctions.SendFailureNotification),
+            p => p.StageReached == "Orchestrator");
+        await AssertActivityCalled<MatchPredictionProcessCompletedParameters>(
+            nameof(SearchActivityFunctions.SendMatchPredictionProcessCompleted),
+            p => !p.IsSuccessful
+                 && p.FailureInfo.Type == MatchPredictionFailureType.UnexpectedError
+                 && p.FailureInfo.Stage == MatchPredictionFailureStage.Orchestrator);
+    }
+
+    [Test]
+    public async Task SearchOrchestrator_SequentialPath_WhenStageAndFailureNotificationFail_SendsCompletionTrackingWithOrchestratorStage()
+    {
+        var notification = CreateNotification(parallelMatchPrediction: false);
+        SetUpSearchOrchestratorInput(notification);
+        SetUpSuccessfulSequentialMatchPrediction(requestLocationCount: 2);
+        SetUpFailedSequentialStage(MatchPredictionFailureStage.PersistSearchResults);
+        context.CallActivityAsync(
+                Arg.Is<TaskName>(name => name.Name == nameof(SearchActivityFunctions.SendFailureNotification)),
+                Arg.Any<object>(),
+                Arg.Any<TaskOptions>())
+            .Returns(Task.FromException(new InvalidOperationException(fixture.Create<string>())));
+
+        var act = () => functions.SearchOrchestrator(context);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        await AssertActivityCalled<MatchPredictionProcessCompletedParameters>(
+            nameof(SearchActivityFunctions.SendMatchPredictionProcessCompleted),
+            p => !p.IsSuccessful
+                 && p.FailureInfo.Type == MatchPredictionFailureType.UnexpectedError
+                 && p.FailureInfo.Stage == MatchPredictionFailureStage.Orchestrator);
+    }
+
+    [TestCase(MatchPredictionFailureStage.PrepareMatchPredictionBatches, "PrepareMatchPredictionBatches")]
+    [TestCase(MatchPredictionFailureStage.RunMatchPredictionAlgorithm, "RunMatchPredictionAlgorithm")]
+    [TestCase(MatchPredictionFailureStage.PersistSearchResults, "PersistSearchResults")]
+    public async Task RepeatSearchOrchestrator_SequentialPath_WhenStageFails_SendsCompletionTrackingWithStageAndRepeatSearchIdentifiers(
+        MatchPredictionFailureStage failingStage, string expectedStageReached)
+    {
+        var notification = CreateNotification(parallelMatchPrediction: false, isRepeatSearch: true);
+        context.GetInput<MatchingResultsNotification>().Returns(notification);
+        SetUpSuccessfulSequentialMatchPrediction(requestLocationCount: 2);
+        SetUpFailedSequentialStage(failingStage);
+
+        var act = () => functions.RepeatSearchOrchestrator(context);
+
+        await act.Should().ThrowAsync<HandledOrchestrationException>();
+        await AssertActivityCalled<SendFailureNotificationParameters>(
+            nameof(SearchActivityFunctions.SendFailureNotification),
+            p => p.StageReached == expectedStageReached);
+        await AssertActivityCalled<MatchPredictionProcessCompletedParameters>(
+            nameof(SearchActivityFunctions.SendMatchPredictionProcessCompleted),
+            p => !p.IsSuccessful
+                 && p.FailureInfo.Type == MatchPredictionFailureType.OrchestrationError
+                 && p.FailureInfo.Stage == failingStage
+                 && p.SearchIdentifier == new Guid(notification.RepeatSearchRequestId)
+                 && p.OriginalSearchIdentifier == new Guid(notification.SearchRequestId));
+    }
+
+    [Test]
+    public async Task RepeatSearchOrchestrator_SequentialPath_WhenTrackingActivityFails_SendsCompletionTrackingWithOrchestratorStage()
+    {
+        var notification = CreateNotification(parallelMatchPrediction: false, isRepeatSearch: true);
+        context.GetInput<MatchingResultsNotification>().Returns(notification);
+        SetUpSuccessfulSequentialMatchPrediction(requestLocationCount: 2);
+        context.CallActivityAsync(
+                Arg.Is<TaskName>(name => name.Name == nameof(SearchActivityFunctions.SendMatchPredictionBatchProcessingStarted)),
+                Arg.Any<object>(),
+                Arg.Any<TaskOptions>())
+            .Returns(Task.FromException(new InvalidOperationException(fixture.Create<string>())));
+
+        var act = () => functions.RepeatSearchOrchestrator(context);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        await AssertActivityCalled<SendFailureNotificationParameters>(
+            nameof(SearchActivityFunctions.SendFailureNotification),
+            p => p.StageReached == "Orchestrator");
+        await AssertActivityCalled<MatchPredictionProcessCompletedParameters>(
+            nameof(SearchActivityFunctions.SendMatchPredictionProcessCompleted),
+            p => !p.IsSuccessful
+                 && p.FailureInfo.Type == MatchPredictionFailureType.UnexpectedError
+                 && p.FailureInfo.Stage == MatchPredictionFailureStage.Orchestrator
+                 && p.SearchIdentifier == new Guid(notification.RepeatSearchRequestId)
+                 && p.OriginalSearchIdentifier == new Guid(notification.SearchRequestId));
     }
 
     [Test]
@@ -305,6 +434,57 @@ internal class SearchOrchestrationFunctionsTests
                 Arg.Any<object>(),
                 Arg.Any<TaskOptions>())
             .Returns(resultLocationsPerBatch.First(), resultLocationsPerBatch.Skip(1).ToArray());
+    }
+
+    private void SetUpFailedDispatch()
+    {
+        context.CallActivityAsync(
+                Arg.Is<TaskName>(name => name.Name == nameof(SearchActivityFunctions.PrepareAndDispatchParallelMatchPredictionBatches)),
+                Arg.Any<object>(),
+                Arg.Any<TaskOptions>())
+            .Returns(Task.FromException(new InvalidOperationException(fixture.Create<string>())));
+    }
+
+    private static bool IsFailedDispatchCompletion(MatchPredictionProcessCompletedParameters parameters) =>
+        !parameters.IsSuccessful
+        && parameters.FailureInfo.Type == MatchPredictionFailureType.OrchestrationError
+        && parameters.FailureInfo.Stage == MatchPredictionFailureStage.PrepareAndDispatchParallelMatchPredictionBatches
+        && parameters.DonorsPerBatch == null
+        && parameters.TotalNumberOfBatches == null;
+
+    /// <summary>
+    /// Makes the activity of <paramref name="failingStage"/> fail. Call it after
+    /// <see cref="SetUpSuccessfulSequentialMatchPrediction"/>: the last set-up result of a call wins.
+    /// </summary>
+    private void SetUpFailedSequentialStage(MatchPredictionFailureStage failingStage)
+    {
+        var exception = new InvalidOperationException(fixture.Create<string>());
+        switch (failingStage)
+        {
+            case MatchPredictionFailureStage.PrepareMatchPredictionBatches:
+                context.CallActivityAsync<TimedResultSet<IList<string>>>(
+                        Arg.Is<TaskName>(name => name.Name == nameof(SearchActivityFunctions.PrepareMatchPredictionBatches)),
+                        Arg.Any<object>(),
+                        Arg.Any<TaskOptions>())
+                    .Returns(Task.FromException<TimedResultSet<IList<string>>>(exception));
+                break;
+            case MatchPredictionFailureStage.RunMatchPredictionAlgorithm:
+                context.CallActivityAsync<IReadOnlyDictionary<int, string>>(
+                        Arg.Is<TaskName>(name => name.Name == nameof(SearchActivityFunctions.RunMatchPredictionBatch)),
+                        Arg.Any<object>(),
+                        Arg.Any<TaskOptions>())
+                    .Returns(Task.FromException<IReadOnlyDictionary<int, string>>(exception));
+                break;
+            case MatchPredictionFailureStage.PersistSearchResults:
+                context.CallActivityAsync(
+                        Arg.Is<TaskName>(name => name.Name == nameof(SearchActivityFunctions.PersistSearchResults)),
+                        Arg.Any<object>(),
+                        Arg.Any<TaskOptions>())
+                    .Returns(Task.FromException(exception));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(failingStage), failingStage, null);
+        }
     }
 
     private async Task AssertActivityCalled<TInput>(string activityName, Func<TInput, bool> inputMatches) =>

@@ -155,6 +155,7 @@ namespace Atlas.Functions.Test.Services
                       && e.OriginalSearchIdentifier == null
                       && e.IsSuccessful == false
                       && e.FailureInfo.Type == MatchPredictionFailureType.Abandoned
+                      && e.FailureInfo.Stage == MatchPredictionFailureStage.MatchPredictionBatchProcessing
                       && e.TotalNumberOfBatches == totalBatchCount)
             );
         }
@@ -228,7 +229,8 @@ namespace Atlas.Functions.Test.Services
             await trackingDispatcher.Received(1).ProcessCompleted(
                 Arg.Is<(Guid SearchIdentifier, Guid? OriginalSearchIdentifier, bool IsSuccessful, MatchPredictionFailureInfo FailureInfo, int? DonorsPerBatch, int? TotalNumberOfBatches)>(
                     e => e.IsSuccessful == false
-                      && e.FailureInfo.Type == MatchPredictionFailureType.BatchWorkerFailure)
+                      && e.FailureInfo.Type == MatchPredictionFailureType.BatchWorkerFailure
+                      && e.FailureInfo.Stage == MatchPredictionFailureStage.MatchPredictionBatchProcessing)
             );
             // The run lands in the accurate FailedDuringBatchProcessing state (MarkRunFailed also accepts Abandoned).
             await repository.Received(1).MarkRunFailed(runId, Arg.Any<DateTime>());
@@ -251,9 +253,32 @@ namespace Atlas.Functions.Test.Services
             await trackingDispatcher.Received(1).ProcessCompleted(
                 Arg.Is<(Guid SearchIdentifier, Guid? OriginalSearchIdentifier, bool IsSuccessful, MatchPredictionFailureInfo FailureInfo, int? DonorsPerBatch, int? TotalNumberOfBatches)>(
                     e => e.IsSuccessful == false
-                      && e.FailureInfo.Type == MatchPredictionFailureType.BatchWorkerFailure)
+                      && e.FailureInfo.Type == MatchPredictionFailureType.BatchWorkerFailure
+                      && e.FailureInfo.Stage == MatchPredictionFailureStage.MatchPredictionBatchProcessing)
             );
             await repository.Received(1).MarkRunFailed(runId, Arg.Any<DateTime>());
+        }
+
+        [Test]
+        public async Task FinaliseRun_RunWithDispatchFailure_SendsTheDispatchStageButKeepsTheStageReachedOfTheCaller()
+        {
+            var runId = fixture.Create<int>();
+            var runResults = RunResults(status: ParallelMatchPredictionRunStatus.Running, failedBatch: true);
+            // MarkRunAsDispatchFailed leaves the run Running with IsSuccessful false.
+            runResults.Run.IsSuccessful = false;
+            repository.GetRunWithResults(runId).Returns(runResults);
+
+            await completionService.FinaliseRun(runId);
+
+            await trackingDispatcher.Received(1).ProcessCompleted(
+                Arg.Is<(Guid SearchIdentifier, Guid? OriginalSearchIdentifier, bool IsSuccessful, MatchPredictionFailureInfo FailureInfo, int? DonorsPerBatch, int? TotalNumberOfBatches)>(
+                    e => e.IsSuccessful == false
+                      && e.FailureInfo.Type == MatchPredictionFailureType.BatchWorkerFailure
+                      && e.FailureInfo.Stage == MatchPredictionFailureStage.PrepareAndDispatchParallelMatchPredictionBatches)
+            );
+            await searchCompletionMessageSender.Received(1).PublishFailureMessage(
+                Arg.Is<SendFailureNotificationParameters>(p => p.StageReached == MatchPredictionBatchProcessingStage)
+            );
         }
 
         [Test]
@@ -466,6 +491,7 @@ namespace Atlas.Functions.Test.Services
                       && e.OriginalSearchIdentifier == null
                       && e.IsSuccessful == false
                       && e.FailureInfo.Type == MatchPredictionFailureType.UnexpectedError
+                      && e.FailureInfo.Stage == MatchPredictionFailureStage.MatchPredictionCompletion
                       && e.FailureInfo.Message.Contains(BatchResultDownloadFailure)
                       && !string.IsNullOrEmpty(e.FailureInfo.ExceptionStacktrace)
                       && e.TotalNumberOfBatches == runResults.Run.TotalBatchCount)

@@ -5,6 +5,7 @@ using Newtonsoft.Json;
 using NSubstitute;
 using NUnit.Framework;
 using Atlas.SearchTracking.Common.Enums;
+using AutoFixture;
 using AwesomeAssertions;
 
 namespace Atlas.SearchTracking.Test.Services
@@ -18,9 +19,12 @@ namespace Atlas.SearchTracking.Test.Services
 
         private ISearchTrackingEventProcessor searchTrackingEventProcessor;
 
+        private Fixture fixture;
+
         [SetUp]
         public void Setup()
         {
+            fixture = new Fixture();
             searchRequestRepository = Substitute.For<ISearchRequestRepository>();
             searchRequestMatchingAlgorithmAttemptsRepository = Substitute.For<ISearchRequestMatchingAlgorithmAttemptsRepository>();
             matchPredictionRepository = Substitute.For<IMatchPredictionRepository>();
@@ -244,6 +248,42 @@ namespace Atlas.SearchTracking.Test.Services
             await matchPredictionRepository.Received(1).TrackCompletedEvent(Arg.Any<MatchPredictionCompletedEvent>());
 
             await searchRequestRepository.Received(1).TrackMatchPredictionCompletedEvent(Arg.Any<MatchPredictionCompletedEvent>());
+        }
+
+        [Test]
+        public async Task SearchTrackingEventProcessor_WhenMatchPredictionFailed_PassesTheFailureStageToBothRepositories()
+        {
+            var completedEvent = fixture.Build<MatchPredictionCompletedEvent>()
+                .With(e => e.CompletionDetails, fixture.Build<MatchPredictionCompletionDetails>().With(d => d.IsSuccessful, false).Create())
+                .Create();
+            var stage = completedEvent.CompletionDetails.FailureInfo!.Stage;
+
+            // The search tracking clients serialise the event with Newtonsoft, so the body is made in the same way.
+            await searchTrackingEventProcessor.HandleEvent(
+                JsonConvert.SerializeObject(completedEvent), SearchTrackingEventType.MatchPredictionCompleted);
+
+            await matchPredictionRepository.Received(1).TrackCompletedEvent(
+                Arg.Is<MatchPredictionCompletedEvent>(e => e.CompletionDetails.FailureInfo!.Stage == stage));
+            await searchRequestRepository.Received(1).TrackMatchPredictionCompletedEvent(
+                Arg.Is<MatchPredictionCompletedEvent>(e => e.CompletionDetails.FailureInfo!.Stage == stage));
+        }
+
+        [Test]
+        public async Task SearchTrackingEventProcessor_WhenMatchingAlgorithmFailed_PassesTheFailureStageToBothRepositories()
+        {
+            var completedEvent = fixture.Build<MatchingAlgorithmCompletedEvent>()
+                .With(e => e.CompletionDetails, fixture.Build<MatchingAlgorithmCompletionDetails>().With(d => d.IsSuccessful, false).Create())
+                .Create();
+            var stage = completedEvent.CompletionDetails.FailureInfo!.Stage;
+
+            // The search tracking clients serialise the event with Newtonsoft, so the body is made in the same way.
+            await searchTrackingEventProcessor.HandleEvent(
+                JsonConvert.SerializeObject(completedEvent), SearchTrackingEventType.MatchingAlgorithmCompleted);
+
+            await searchRequestMatchingAlgorithmAttemptsRepository.Received(1).TrackCompletedEvent(
+                Arg.Is<MatchingAlgorithmCompletedEvent>(e => e.CompletionDetails.FailureInfo!.Stage == stage));
+            await searchRequestRepository.Received(1).TrackMatchingAlgorithmCompletedEvent(
+                Arg.Is<MatchingAlgorithmCompletedEvent>(e => e.CompletionDetails.FailureInfo!.Stage == stage));
         }
     }
 }

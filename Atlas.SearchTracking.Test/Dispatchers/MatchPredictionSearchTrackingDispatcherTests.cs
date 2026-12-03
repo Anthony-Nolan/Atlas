@@ -134,6 +134,20 @@ public class MatchPredictionSearchTrackingDispatcherTests
     }
 
     [Test]
+    public async Task ProcessCompleted_WhenMatchPredictionFailed_SendsTheSameStageToServiceBusAndApplicationInsights()
+    {
+        var failureInfo = fixture.Create<MatchPredictionFailureInfo>();
+        var stage = failureInfo.Stage;
+
+        await dispatcher.ProcessCompleted((fixture.Create<Guid>(), fixture.Create<Guid>(), IsSuccessful: false, failureInfo, null, null));
+
+        await searchTrackingServiceBusClient.Received(1).PublishSearchTrackingEvent(
+            Arg.Is<MatchPredictionCompletedEvent>(e => e.CompletionDetails.FailureInfo!.Stage == stage),
+            SearchTrackingEventType.MatchPredictionCompleted);
+        sentProperties.Should().Contain("CompletionDetails.FailureInfo.Stage", stage!.Value.ToString());
+    }
+
+    [Test]
     public async Task ProcessCompleted_WhenMatchPredictionSucceeded_SendsBatchDetailsWithoutFailureInfo()
     {
         var donorsPerBatch = fixture.Create<int>();

@@ -134,6 +134,7 @@ namespace Atlas.RepeatSearch.Services.Search
                 return;
             }
 
+            var failureStage = MatchingAlgorithmFailureStage.Initiation;
             try
             {
                 // Must run before validation: search tracking creates the attempt row on this event, and the completed event sent from
@@ -142,11 +143,13 @@ namespace Atlas.RepeatSearch.Services.Search
                 var initiationTimeUtc = identifiedRepeatSearchRequest.FirstRequestTimeUtc ?? enqueuedTimeUtc;
                 await searchTrackingEventPublisher.ProcessInitiation(initiationTimeUtc.UtcDateTime, searchStartTime.UtcDateTime);
 
+                failureStage = MatchingAlgorithmFailureStage.Validation;
                 await repeatSearchValidator.ValidateRepeatSearchAndThrow(identifiedRepeatSearchRequest.RepeatSearchRequest);
 
                 // ReSharper disable once PossibleInvalidOperationException - validation has ensured this is not null.
                 var searchCutoffDate = identifiedRepeatSearchRequest.RepeatSearchRequest.SearchCutoffDate.Value;
 
+                failureStage = MatchingAlgorithmFailureStage.AlgorithmCore;
                 var stopwatch = new Stopwatch();
                 stopwatch.Start();
                 var results = (await searchService.Search(identifiedRepeatSearchRequest.RepeatSearchRequest.SearchRequest, searchCutoffDate))
@@ -155,6 +158,7 @@ namespace Atlas.RepeatSearch.Services.Search
 
                 // The canonical result set is changed only after the results notification is published. So a delivery that fails before
                 // that leaves the set as it was, and the retry calculates the same diff.
+                failureStage = MatchingAlgorithmFailureStage.ResultsDiff;
                 diff = await CalculateResultsDiff(originalSearchRequestId, results, searchCutoffDate);
 
                 // Another delivery of this message can run at the same time: when the host shuts down, the function stops waiting for this
@@ -184,11 +188,13 @@ namespace Atlas.RepeatSearch.Services.Search
                     MatchingStartTime = searchStartTime
                 };
 
+                failureStage = MatchingAlgorithmFailureStage.PersistingResults;
                 await searchTrackingEventPublisher.ProcessPersistingResultsStarted();
                 await repeatResultsBlobStorageClient.UploadResults(searchResultSet, azureStorageSettings.SearchResultsBatchSize,
                     $"{originalSearchRequestId}/{repeatSearchId}");
                 await searchTrackingEventPublisher.ProcessPersistingResultsEnded();
 
+                failureStage = MatchingAlgorithmFailureStage.ResultsNotification;
                 var notification = new MatchingResultsNotification
                 {
                     SearchRequest = identifiedRepeatSearchRequest.RepeatSearchRequest.SearchRequest,
@@ -208,6 +214,7 @@ namespace Atlas.RepeatSearch.Services.Search
                 resultsSentTime = DateTime.UtcNow;
                 resultsNotificationPublished = true;
 
+                failureStage = MatchingAlgorithmFailureStage.ApplyingResultsDiff;
                 await ApplyResultsDiffAndRecordRepeatSearch(identifiedRepeatSearchRequest, searchCutoffDate, diff);
             }
 
@@ -217,27 +224,31 @@ namespace Atlas.RepeatSearch.Services.Search
             // They are not be re-thrown to prevent retries.
             // Only a single failure notification is sent out and the request message will be completed, not dead-lettered.
 
+            // In each catch, the failure info is set before the failure notification: if the notification fails too, the completed event
+            // still has the failure.
             catch (FluentValidation.ValidationException validationException)
             {
-                await HandleValidationExceptionWithoutRethrow(validationException);
-
                 matchingAlgorithmFailureInfo = new MatchingAlgorithmFailureInfo
                 {
                     Type = MatchingAlgorithmFailureType.ValidationError,
+                    Stage = failureStage,
                     Message = validationException.Message,
                     ExceptionStacktrace = validationException.ToString()
                 };
+
+                await HandleValidationExceptionWithoutRethrow(validationException);
             }
             catch (HlaMetadataDictionaryException hmdException)
             {
-                await HandleValidationExceptionWithoutRethrow(hmdException);
-
                 matchingAlgorithmFailureInfo = new MatchingAlgorithmFailureInfo
                 {
                     Type = MatchingAlgorithmFailureType.HlaMetadataDictionaryError,
+                    Stage = failureStage,
                     Message = hmdException.Message,
                     ExceptionStacktrace = hmdException.ToString()
                 };
+
+                await HandleValidationExceptionWithoutRethrow(hmdException);
             }
 
             #endregion
@@ -245,6 +256,14 @@ namespace Atlas.RepeatSearch.Services.Search
             // "Unexpected" exceptions will be re-thrown to ensure that the request will be retried or dead-lettered, as appropriate.
             catch (Exception e)
             {
+                matchingAlgorithmFailureInfo = new MatchingAlgorithmFailureInfo
+                {
+                    Type = MatchingAlgorithmFailureType.UnexpectedError,
+                    Stage = failureStage,
+                    Message = e.Message,
+                    ExceptionStacktrace = e.ToString()
+                };
+
                 if (resultsNotificationPublished)
                 {
                     // The consumer has the results, and the set was not changed, so a retry sends the same results again. A failure
@@ -263,13 +282,6 @@ namespace Atlas.RepeatSearch.Services.Search
                         searchRequestMaxRetryCount - attemptNumber);
                     resultsSentTime = DateTime.UtcNow;
                 }
-
-                matchingAlgorithmFailureInfo = new MatchingAlgorithmFailureInfo
-                {
-                    Type = MatchingAlgorithmFailureType.UnexpectedError,
-                    Message = e.Message,
-                    ExceptionStacktrace = e.ToString()
-                };
 
                 throw;
             }

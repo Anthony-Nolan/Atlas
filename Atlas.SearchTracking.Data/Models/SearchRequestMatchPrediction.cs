@@ -37,6 +37,9 @@ namespace Atlas.SearchTracking.Data.Models
         [Column(TypeName = "nvarchar(50)")]
         public MatchPredictionFailureType? FailureInfo_Type { get; set; }
 
+        [Column(TypeName = "nvarchar(50)")]
+        public MatchPredictionFailureStage? FailureInfo_Stage { get; set; }
+
         public string? FailureInfo_Message { get; set; }
 
         public string? FailureInfo_ExceptionStacktrace { get; set; }

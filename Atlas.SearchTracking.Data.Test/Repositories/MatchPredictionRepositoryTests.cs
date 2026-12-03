@@ -152,6 +152,7 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
             var expectedMatchPredictionEntity = MatchPredictionEntityBuilder.Completed
                 .With(m => m.IsSuccessful, false)
                 .With(m => m.FailureInfo_Type, MatchPredictionFailureType.BatchWorkerFailure)
+                .With(m => m.FailureInfo_Stage, fixture.Create<MatchPredictionFailureStage>())
                 .With(m => m.FailureInfo_Message, fixture.Create<string>())
                 .With(m => m.FailureInfo_ExceptionStacktrace, fixture.Create<string>())
                 .Build();
@@ -168,6 +169,7 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
                     FailureInfo = new MatchPredictionFailureInfo
                     {
                         Type = expectedMatchPredictionEntity.FailureInfo_Type,
+                        Stage = expectedMatchPredictionEntity.FailureInfo_Stage,
                         Message = expectedMatchPredictionEntity.FailureInfo_Message,
                         ExceptionStacktrace = expectedMatchPredictionEntity.FailureInfo_ExceptionStacktrace,
                     }
@@ -180,6 +182,40 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
 
             expectedMatchPredictionEntity.Should().BeEquivalentTo(actualMatchPredictionEntity, options => options
                 .Excluding(a => a.SearchRequest));
+        }
+
+        [Test]
+        public async Task TrackMatchPredictionCompletedEvent_WhenSuccessfulAfterAFailure_ClearsTheFailureStage()
+        {
+            await CreateDefaultMatchPrediction();
+            var searchIdentifier = new Guid("aaaaaaaa-bbbb-cccc-dddd-000000000000");
+            var failedEvent = new MatchPredictionCompletedEvent
+            {
+                SearchIdentifier = searchIdentifier,
+                CompletionTimeUtc = fixture.Create<DateTime>(),
+                CompletionDetails = new MatchPredictionCompletionDetails
+                {
+                    IsSuccessful = false,
+                    FailureInfo = new MatchPredictionFailureInfo
+                    {
+                        Type = MatchPredictionFailureType.Abandoned,
+                        Stage = MatchPredictionFailureStage.MatchPredictionBatchProcessing,
+                        Message = fixture.Create<string>(),
+                    }
+                }
+            };
+            var successfulEvent = new MatchPredictionCompletedEvent
+            {
+                SearchIdentifier = searchIdentifier,
+                CompletionTimeUtc = fixture.Create<DateTime>(),
+                CompletionDetails = new MatchPredictionCompletionDetails { IsSuccessful = true }
+            };
+
+            await matchPredictionRepository.TrackCompletedEvent(failedEvent);
+            await matchPredictionRepository.TrackCompletedEvent(successfulEvent);
+
+            var actualMatchPredictionEntity = await matchPredictionRepository.GetSearchRequestMatchPredictionById(1);
+            actualMatchPredictionEntity.FailureInfo_Stage.Should().BeNull();
         }
 
         private async Task CreateDefaultMatchPrediction()

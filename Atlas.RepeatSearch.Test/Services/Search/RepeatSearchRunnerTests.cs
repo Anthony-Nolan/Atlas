@@ -10,6 +10,7 @@ using Atlas.Common.ApplicationInsights;
 using Atlas.Common.AzureStorage.Blob;
 using Atlas.Common.Test.SharedTestHelpers.Builders;
 using Atlas.DonorImport.ExternalInterface;
+using Atlas.HlaMetadataDictionary.ExternalInterface.Exceptions;
 using Atlas.MatchingAlgorithm.ApplicationInsights.ContextAwareLogging;
 using Atlas.MatchingAlgorithm.Models;
 using Atlas.MatchingAlgorithm.Services.ConfigurationProviders;
@@ -460,6 +461,75 @@ namespace Atlas.RepeatSearch.Test.Services.Search
                 .Which.Should().BeEquivalentTo(new[] { example.NoLongerMatchingDonor, example.DeletedDonor });
             await serviceBusClient.Received(1).PublishToResultsNotificationTopic(Arg.Any<MatchingResultsNotification>());
             example.AppliedHistoryRecords.Should().ContainSingle();
+        }
+
+        /// <summary>Makes one step of the repeat search fail.</summary>
+        public delegate void FailStep(RepeatSearchRunnerTests tests);
+
+        private static IEnumerable<TestCaseData> FailingSteps()
+        {
+            yield return Step("Initiation", MatchingAlgorithmFailureType.UnexpectedError, MatchingAlgorithmFailureStage.Initiation,
+                tests => tests.searchTrackingEventPublisher.ProcessInitiation(default, default).ThrowsAsyncForAnyArgs(new Exception()));
+            yield return Step("Validation", MatchingAlgorithmFailureType.ValidationError, MatchingAlgorithmFailureStage.Validation,
+                tests => tests.repeatSearchValidator.ValidateRepeatSearchAndThrow(default)
+                    .ThrowsAsyncForAnyArgs(new ValidationException("no record of the original search")));
+            yield return Step("Hla lookup", MatchingAlgorithmFailureType.HlaMetadataDictionaryError, MatchingAlgorithmFailureStage.AlgorithmCore,
+                tests => tests.searchService.Search(default, default)
+                    .ThrowsAsyncForAnyArgs(new HlaMetadataDictionaryException("A", "hla-name", "bad hla")));
+            yield return Step("Search", MatchingAlgorithmFailureType.UnexpectedError, MatchingAlgorithmFailureStage.AlgorithmCore,
+                tests => tests.searchService.Search(default, default).ThrowsAsyncForAnyArgs(new Exception()));
+            yield return Step("Diff", MatchingAlgorithmFailureType.UnexpectedError, MatchingAlgorithmFailureStage.ResultsDiff,
+                tests => tests.differentialCalculator.CalculateDifferential(default, default, default).ThrowsAsyncForAnyArgs(new Exception()));
+            yield return Step("Upload", MatchingAlgorithmFailureType.UnexpectedError, MatchingAlgorithmFailureStage.PersistingResults,
+                tests => tests.resultsBlobStorageClient
+                    .UploadResults(Arg.Any<ResultSet<MatchingAlgorithmResult>>(), Arg.Any<int>(), Arg.Any<string>())
+                    .ThrowsAsync(new Exception()));
+            yield return Step("Notification", MatchingAlgorithmFailureType.UnexpectedError, MatchingAlgorithmFailureStage.ResultsNotification,
+                tests => tests.serviceBusClient.PublishToResultsNotificationTopic(default).ThrowsAsyncForAnyArgs(new Exception()));
+            yield return Step("Set change", MatchingAlgorithmFailureType.UnexpectedError, MatchingAlgorithmFailureStage.ApplyingResultsDiff,
+                tests => tests.resultSetTracker.ApplySearchResultDiff(default, default).ThrowsAsyncForAnyArgs(new Exception()));
+
+            static TestCaseData Step(
+                string failingStep, MatchingAlgorithmFailureType expectedType, MatchingAlgorithmFailureStage expectedStage, FailStep failStep) =>
+                new TestCaseData(failStep, expectedType, expectedStage).SetArgDisplayNames(failingStep);
+        }
+
+        [TestCaseSource(nameof(FailingSteps))]
+        public async Task RunSearch_WhenAStepFails_SendsTheStageOfTheStepInTheCompletedEvent(
+            FailStep failStep, MatchingAlgorithmFailureType expectedType, MatchingAlgorithmFailureStage expectedStage)
+        {
+            failStep(this);
+
+            var act = () => repeatSearchRunner.RunSearch(BuildRequest(), 1, DateTimeOffset.UtcNow);
+
+            // An unexpected error is rethrown, so that the request is delivered again; the expected errors are not.
+            if (expectedType == MatchingAlgorithmFailureType.UnexpectedError)
+            {
+                await act.Should().ThrowAsync<Exception>();
+            }
+            else
+            {
+                await act.Should().NotThrowAsync();
+            }
+
+            await searchTrackingEventPublisher.Received(1).ProcessCompleted(
+                Arg.Is<(string, DateTime?, int?, MatchingAlgorithmFailureInfo, MatchingAlgorithmRepeatSearchResultsDetails, int?)>(e =>
+                    e.Item4.Type == expectedType && e.Item4.Stage == expectedStage));
+        }
+
+        [TestCaseSource(nameof(FailingSteps))]
+        public async Task RunSearch_WhenAStepAndTheFailureNotificationFail_StillSendsTheFailureInTheCompletedEvent(
+            FailStep failStep, MatchingAlgorithmFailureType expectedType, MatchingAlgorithmFailureStage expectedStage)
+        {
+            failStep(this);
+            failureNotificationSender.SendFailureNotification(default, default, default, default).ThrowsAsyncForAnyArgs(new Exception());
+
+            var act = () => repeatSearchRunner.RunSearch(BuildRequest(), 1, DateTimeOffset.UtcNow);
+
+            await act.Should().ThrowAsync<Exception>();
+            await searchTrackingEventPublisher.Received(1).ProcessCompleted(
+                Arg.Is<(string, DateTime?, int?, MatchingAlgorithmFailureInfo, MatchingAlgorithmRepeatSearchResultsDetails, int?)>(e =>
+                    e.Item4.Type == expectedType && e.Item4.Stage == expectedStage));
         }
 
         private void AssertInitiationPublishedBeforeCompletedWithFailure(MatchingAlgorithmFailureType expectedFailureType)

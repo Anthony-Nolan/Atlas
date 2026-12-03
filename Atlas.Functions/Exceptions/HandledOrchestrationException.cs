@@ -1,4 +1,5 @@
 using System;
+using Atlas.SearchTracking.Common.Enums;
 
 namespace Atlas.Functions.Exceptions
 {
@@ -7,9 +8,14 @@ namespace Atlas.Functions.Exceptions
     /// </summary>
     internal class HandledOrchestrationException : Exception
     {
-        public HandledOrchestrationException(Exception innerException) : base(innerException?.Message)
+        public HandledOrchestrationException(Exception innerException, MatchPredictionFailureStage stage) : base(innerException?.Message)
         {
-            
+            Stage = stage;
         }
+
+        /// <summary>
+        /// The stage that failed, for the completion event.
+        /// </summary>
+        public MatchPredictionFailureStage Stage { get; }
     }
 }
