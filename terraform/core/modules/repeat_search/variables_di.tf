@@ -24,13 +24,12 @@ variable "azure_app_configuration" {
 
 variable "azure_storage" {
   type = object({
-    id                        = string
-    name                      = string
-    primary_connection_string = string
+    id   = string
+    name = string
   })
 }
 
-variable "donor_database_connection_string" {
+variable "donor_database_kv_ref" {
   type = string
 }
 
@@ -40,15 +39,15 @@ variable "mac_import_table" {
   })
 }
 
-variable "matching_persistent_database_connection_string" {
+variable "matching_persistent_database_kv_ref" {
   type = string
 }
 
-variable "matching_transient_a_database_connection_string" {
+variable "matching_transient_a_database_kv_ref" {
   type = string
 }
 
-variable "matching_transient_b_database_connection_string" {
+variable "matching_transient_b_database_kv_ref" {
   type = string
 }
 
@@ -73,14 +72,6 @@ variable "shared_function_storage" {
   })
 }
 
-variable "servicebus_namespace_authorization_rules" {
-  type = object({
-    read-write = object({ primary_connection_string = string })
-    read-only  = object({ primary_connection_string = string })
-    write-only = object({ primary_connection_string = string })
-  })
-}
-
 variable "servicebus_topics" {
   type = object({
     alerts          = object({ name = string })
@@ -100,5 +91,15 @@ variable "sql_server" {
     id                          = string
     name                        = string
     fully_qualified_domain_name = string
+  })
+}
+
+// The identity of the Atlas apps (identity.tf in the root module), with which they resolve Key Vault references and
+// sign in to other resources with Microsoft Entra ID.
+variable "function_apps_identity" {
+  type = object({
+    id           = string
+    client_id    = string
+    principal_id = string
   })
 }

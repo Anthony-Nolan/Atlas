@@ -5,7 +5,8 @@ variable "APPLICATION_INSIGHTS_LOG_LEVEL" {
 }
 
 variable "DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "DATABASE_USERNAME" {
@@ -29,12 +30,36 @@ variable "MAX_SCALE_OUT" {
   type = number
 }
 
+variable "MAX_WAIT_FOR_ORIGINAL_RESULTS_MINUTES" {
+  type = number
+}
+
+variable "ORIGINAL_RESULTS_WAIT_INTERVAL_SECONDS" {
+  type = number
+}
+
 variable "REPEAT_SEARCH_RESULTS_READY_SUBSCRIPTION_NAMES" {
   type    = list(string)
   default = []
 }
 
 variable "RESULTS_BATCH_SIZE" {
+  type = number
+}
+
+variable "RESULTS_DELETE_BATCH_SIZE" {
+  type = number
+}
+
+variable "RESULTS_DELETE_CRON_SCHEDULE" {
+  type = string
+}
+
+variable "RESULTS_DELETE_MAX_RUN_MINUTES" {
+  type = number
+}
+
+variable "RESULTS_RETENTION_DAYS" {
   type = number
 }
 
@@ -56,6 +81,10 @@ variable "STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_BATCHSIZE" {
 }
 
 variable "STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_TIMEOUT" {
+  type = number
+}
+
+variable "STORE_ORIGINAL_SEARCH_RESULTS_CHUNK_SIZE" {
   type = number
 }
 

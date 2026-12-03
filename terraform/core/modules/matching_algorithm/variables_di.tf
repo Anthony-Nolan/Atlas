@@ -11,21 +11,22 @@ variable "azure_app_configuration" {
 
 variable "azure_storage" {
   type = object({
-    id                        = string
-    name                      = string
-    primary_connection_string = string
+    id   = string
+    name = string
   })
 }
 
 variable "application_insights" {
   type = object({
+    connection_string   = string
     instrumentation_key = string
   })
 }
 
-variable "application_insights_workspace" {
+variable "distributed_cache" {
   type = object({
-    workspace_id = string
+    connection_string = string
+    enabled           = bool
   })
 }
 
@@ -55,6 +56,13 @@ variable "mac_import_table" {
   })
 }
 
+variable "match_prediction_sql_database" {
+  type = object({
+    connection_string_kv_ref    = string
+    connection_string_secret_id = string
+  })
+}
+
 variable "resource_group" {
   type = object({
     name = string
@@ -65,20 +73,6 @@ variable "servicebus_namespace" {
   type = object({
     id   = string
     name = string
-  })
-}
-
-variable "servicebus_namespace_authorization_rules" {
-  type = object({
-    read-write = object({
-      primary_connection_string = string
-    })
-    read-only = object({
-      primary_connection_string = string
-    })
-    write-only = object({
-      primary_connection_string = string
-    })
   })
 }
 
@@ -111,5 +105,35 @@ variable "sql_server" {
     id                          = string
     name                        = string
     fully_qualified_domain_name = string
+  })
+}
+
+variable "container_app_environment" {
+  type = object({
+    id = string
+  })
+}
+
+variable "acr" {
+  type = object({
+    id           = string
+    login_server = string
+  })
+}
+
+variable "aca_identity" {
+  type = object({
+    id           = string
+    principal_id = string
+  })
+}
+
+// The identity of the Atlas apps (identity.tf in the root module), with which they resolve Key Vault references and
+// sign in to other resources with Microsoft Entra ID.
+variable "function_apps_identity" {
+  type = object({
+    id           = string
+    client_id    = string
+    principal_id = string
   })
 }

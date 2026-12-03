@@ -5,7 +5,8 @@ variable "APPLICATION_INSIGHTS_LOG_LEVEL" {
 }
 
 variable "DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "DATABASE_USERNAME" {
@@ -25,6 +26,14 @@ variable "ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES" {
   type = number
 }
 
+variable "MAX_CACHED_FREQUENCY_SET_MEGABYTES" {
+  type = number
+}
+
+variable "SET_CACHE_EXPIRY_MINUTES" {
+  type = number
+}
+
 variable "MATCH_PREDICTION_REQUESTS_MAX_PARALLELISM" {
   type = number
 }
@@ -33,7 +42,19 @@ variable "MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT" {
   type = number
 }
 
+variable "MATCH_PREDICTION_RECORD_GENOTYPE_SET_READS" {
+  type = bool
+}
+
 variable "MATCH_PREDICTION_WORKER_MAX_CONCURRENT_CALLS" {
+  type = number
+}
+
+variable "MATCH_PREDICTION_WORKER_MAX_CACHED_FREQUENCY_SET_MEGABYTES" {
+  type = number
+}
+
+variable "MATCH_PREDICTION_WORKER_SET_CACHE_EXPIRY_MINUTES" {
   type = number
 }
 

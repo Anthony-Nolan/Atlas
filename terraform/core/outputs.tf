@@ -23,6 +23,24 @@ output "multiple_allele_code_lookup" {
   value = module.multiple_allele_code_lookup
 }
 
+// Holds no secret values - just the identifiers each component module needs to declare its own secrets.
+output "key_vault" {
+  value = {
+    id        = azurerm_key_vault.atlas.id
+    name      = azurerm_key_vault.atlas.name
+    vault_uri = azurerm_key_vault.atlas.vault_uri
+  }
+}
+
+// The identity of the Atlas apps, for granting it access to further resources.
+output "function_apps_identity" {
+  value = {
+    id           = azurerm_user_assigned_identity.function_apps_identity.id
+    client_id    = azurerm_user_assigned_identity.function_apps_identity.client_id
+    principal_id = azurerm_user_assigned_identity.function_apps_identity.principal_id
+  }
+}
+
 output "public_api_function" {
   value = {
     api_key  = data.azurerm_function_app_host_keys.atlas_public_api_function_keys.default_function_key

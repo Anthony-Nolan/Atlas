@@ -16,9 +16,15 @@ variable "application_insights" {
 
 variable "azure_storage" {
   type = object({
-    id                        = string
-    name                      = string
-    primary_connection_string = string
+    id   = string
+    name = string
+  })
+}
+
+variable "distributed_cache" {
+  type = object({
+    connection_string = string
+    enabled           = bool
   })
 }
 
@@ -39,15 +45,6 @@ variable "shared_function_storage" {
 variable "mac_import_table" {
   type = object({
     name = string
-  })
-}
-
-variable "servicebus_namespace_authorization_rules" {
-  type = object({
-    manage     = object({ primary_connection_string = string })
-    read-write = object({ primary_connection_string = string })
-    read-only  = object({ primary_connection_string = string })
-    write-only = object({ primary_connection_string = string })
   })
 }
 
@@ -89,6 +86,25 @@ variable "acr" {
 variable "aca_identity" {
   type = object({
     id           = string
+    principal_id = string
+  })
+}
+
+// Versioned Key Vault secret IDs of the matching algorithm's SQL connection strings, for the worker container app.
+variable "matching_sql_database_secret_ids" {
+  type = object({
+    persistent  = string
+    transient_a = string
+    transient_b = string
+  })
+}
+
+// The identity of the Atlas apps (identity.tf in the root module), with which they resolve Key Vault references and
+// sign in to other resources with Microsoft Entra ID.
+variable "function_apps_identity" {
+  type = object({
+    id           = string
+    client_id    = string
     principal_id = string
   })
 }
