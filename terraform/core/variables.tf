@@ -756,6 +756,18 @@ variable "SEARCH_TRACKING_DATABASE_USERNAME" {
   default = "search_tracking"
 }
 
+variable "SERVICE_BUS_MONITORING_CRON_SCHEDULE" {
+  type        = string
+  default     = "0 */5 * * * *"
+  description = "CRON schedule (six-field NCrontab) for the timer that records the message counts of each Service Bus subscription as Application Insights metrics."
+}
+
+variable "SERVICE_BUS_MONITORING_IGNORED_SUBSCRIPTIONS" {
+  type        = string
+  default     = "audit,debug,local,testing-service,test-reader"
+  description = "Comma-separated names of the Service Bus subscriptions that no app reads on purpose. The timer that records the message counts of each subscription sends no metrics for them, on any topic. Not case-sensitive."
+}
+
 variable "SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS" {
   type        = number
   default     = 20

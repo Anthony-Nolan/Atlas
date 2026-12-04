@@ -124,7 +124,13 @@ resource "azurerm_windows_function_app" "atlas_function" {
     "SearchTrackingServiceBus:SearchTrackingTopic"      = module.search_tracking.service_bus.search_tracking_topic.name
     "SearchTrackingServiceBus:SendRetryCount"           = var.SERVICE_BUS_SEND_RETRY_COUNT
     "SearchTrackingServiceBus:SendRetryCooldownSeconds" = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
-    "WEBSITE_RUN_FROM_PACKAGE"                          = var.WEBSITE_RUN_FROM_PACKAGE
+
+    // Reading the message counts of a subscription needs the Manage right (ATL-618).
+    "ServiceBusMonitoring:ConnectionString"     = local.kv_ref["servicebus-manage-connection-string"]
+    "ServiceBusMonitoring:CronSchedule"         = var.SERVICE_BUS_MONITORING_CRON_SCHEDULE
+    "ServiceBusMonitoring:IgnoredSubscriptions" = var.SERVICE_BUS_MONITORING_IGNORED_SUBSCRIPTIONS
+
+    "WEBSITE_RUN_FROM_PACKAGE" = var.WEBSITE_RUN_FROM_PACKAGE
   }
 
   lifecycle {

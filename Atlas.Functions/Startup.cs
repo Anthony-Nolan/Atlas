@@ -9,6 +9,7 @@ using Atlas.Functions.Config;
 using Atlas.Functions.Services;
 using Atlas.Functions.Services.BlobStorageClients;
 using Atlas.Functions.Services.MatchCategories;
+using Atlas.Functions.Services.ServiceBusMonitoring;
 using Atlas.Functions.Settings;
 using Atlas.HlaMetadataDictionary.ExternalInterface.DependencyInjection;
 using Atlas.HlaMetadataDictionary.ExternalInterface.Settings;
@@ -27,6 +28,7 @@ using Atlas.SearchTracking.Common.Settings.ServiceBus;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System;
@@ -95,6 +97,18 @@ namespace Atlas.Functions
             services.RegisterHlaMetadataDictionaryCacheInvalidation();
 
             services.RegisterDistributedCacheTypes(OptionsReaderFor<DistributedCacheSettings>());
+
+            RegisterServiceBusMonitoring(services);
+        }
+
+        // Its own connection string, with the Manage right, so the other Service Bus clients of this app keep read-write.
+        private static void RegisterServiceBusMonitoring(IServiceCollection services)
+        {
+            services.RegisterServiceBusSubscriptionReader(
+                sp => sp.GetRequiredService<IOptions<ServiceBusMonitoringSettings>>().Value.ConnectionString);
+            services.TryAddSingleton(TimeProvider.System);
+            services.AddSingleton<IServiceBusSubscriptionMetrics, ServiceBusSubscriptionMetrics>();
+            services.AddScoped<IServiceBusSubscriptionProbe, ServiceBusSubscriptionProbe>();
         }
 
         private static void RegisterSettings(IServiceCollection services)
@@ -103,6 +117,7 @@ namespace Atlas.Functions
             services.RegisterAsOptions<Settings.AzureStorageSettings>("AtlasFunction:AzureStorage");
             services.RegisterAsOptions<Settings.MessagingServiceBusSettings>("AtlasFunction:MessagingServiceBus");
             services.RegisterAsOptions<Settings.OrchestrationSettings>("AtlasFunction:Orchestration");
+            services.RegisterAsOptions<ServiceBusMonitoringSettings>("ServiceBusMonitoring");
 
             // Shared settings
             services.RegisterAsOptions<ApplicationInsightsSettings>("ApplicationInsights");

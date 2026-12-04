@@ -1,4 +1,5 @@
-﻿using Azure.Messaging.ServiceBus;
+﻿using Atlas.Common.ServiceBus.Monitoring;
+using Azure.Messaging.ServiceBus;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System;
@@ -19,6 +20,17 @@ namespace Atlas.Common.ServiceBus.DependencyInjection
             services.TryAddKeyedSingleton(key, (isp, _) => new ServiceBusClient(connectionStringAccessor(isp)));
             services.TryAddKeyedSingleton<IMessageReceiverFactory>(key, (isp, key) => new MessageReceiverFactory(isp.GetRequiredKeyedService<ServiceBusClient>(key)));
             services.TryAddKeyedSingleton<ITopicClientFactory>(key, (isp, key) => new TopicClientFactory(isp.GetRequiredKeyedService<ServiceBusClient>(key)));
+        }
+
+        /// <summary>
+        /// Registers a <see cref="IServiceBusSubscriptionReader"/> with clients of its own, so it does not share a
+        /// connection string with the other Service Bus registrations. The connection string needs the Manage right.
+        /// </summary>
+        public static void RegisterServiceBusSubscriptionReader(
+            this IServiceCollection services,
+            Func<IServiceProvider, string> connectionStringAccessor)
+        {
+            services.TryAddSingleton<IServiceBusSubscriptionReader>(isp => new ServiceBusSubscriptionReader(connectionStringAccessor(isp)));
         }
     }
 }

@@ -42,6 +42,7 @@
     "AtlasFunction:Orchestration:AbandonBatchAfterMinutes": 360,
     "AtlasFunction:Orchestration:ParallelBatchAbandonmentCronSchedule": "0 */5 * * * *",
 
+    "AzureWebJobs.RecordServiceBusSubscriptionMetrics.Disabled": true,
     "AzureWebJobsStorage": "UseDevelopmentStorage=true",
 
     "DistributedCache:Enabled": "true",
@@ -80,6 +81,10 @@
     "NotificationsServiceBus:NotificationsTopic": "notifications",
     "NotificationsServiceBus:SendRetryCount": 5,
     "NotificationsServiceBus:SendRetryCooldownSeconds": 20,
+
+    "ServiceBusMonitoring:ConnectionString": "override-this",
+    "ServiceBusMonitoring:CronSchedule": "0 */5 * * * *",
+    "ServiceBusMonitoring:IgnoredSubscriptions": "audit,debug,local,testing-service,test-reader",
 
     "SearchTrackingServiceBus:ConnectionString": "override-this",
     "SearchTrackingServiceBus:SearchTrackingTopic": "search-tracking-events",
