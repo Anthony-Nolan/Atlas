@@ -17,11 +17,11 @@ namespace Atlas.MultipleAlleleCodeDictionary.Services;
 /// </para>
 ///
 /// <para>
-/// The HLA of each MAC is held compactly, not as a string. A data refresh loads all MACs: 1.36 million in December 2026,
-/// with HLA strings of 469 characters on average (up to about 24,000), so about 1.2 GB as .NET strings. That was too much
-/// for an EP1 plan (see ATL-629). The strings are lists of alleles separated by '/', and the whole table has only about
-/// 21,500 distinct alleles (for example "01:01" or "02"), about 71 per MAC. So each distinct allele is held once, in a
-/// shared table, and each MAC holds a 2-byte index per allele: about 320 MB in all. The HLA string is built again on each
+/// The HLA of each MAC is held compactly, not as a string. A data refresh loads all MACs: more than a million, with HLA
+/// strings of hundreds of characters on average. As .NET strings, they took too much memory for an EP1 plan (see ATL-629).
+/// The strings are lists of alleles separated by '/', and the whole table has far fewer distinct alleles (for example
+/// "01:01" or "02") than a 2-byte index can count. So each distinct allele is held once, in a shared table, and each MAC
+/// holds a 2-byte index per allele: about a quarter of the memory of the strings. The HLA string is built again on each
 /// read, which costs one string per read, about as much as the split that every caller then does.
 /// </para>
 /// </remarks>
@@ -59,8 +59,8 @@ internal sealed class MacStore : IMacStore
     private readonly ConcurrentDictionary<string, EncodedMac> macs = new(StringComparer.Ordinal);
 
     // The token table. Only written under tokenLock. Read without the lock: a token's index is only ever stored in a MAC
-    // after the token is in the array that `tokens` refers to, and an array is replaced (never changed in place once a
-    // token is in it) when it grows.
+    // after the token is in the array that `tokens` refers to. A slot never changes once it holds a token, and when the
+    // table grows, the tokens are copied to a new array before `tokens` refers to it.
     private readonly object tokenLock = new();
     private readonly Dictionary<string, ushort> tokenIds = new(StringComparer.Ordinal);
     private string[] tokens = new string[1024];
