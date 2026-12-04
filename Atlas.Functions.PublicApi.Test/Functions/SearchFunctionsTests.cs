@@ -39,8 +39,8 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             logger.When(l => l.SendEvent(SearchFunctions.PrecomputedGenotypeSetsChosenEventName, Arg.Any<LogLevel>(), Arg.Any<Dictionary<string, string>>(), Arg.Any<Dictionary<string, double>>()))
                 .Do(call => loggedProps = call.ArgAt<Dictionary<string, string>>(2));
 
-            searchDispatcher.DispatchSearch(Arg.Any<SearchRequest>()).Returns("search-id");
-            repeatSearchDispatcher.DispatchSearch(Arg.Any<RepeatSearchRequest>()).Returns("repeat-search-id");
+            searchDispatcher.DispatchSearchWithTracking(Arg.Any<SearchRequest>()).Returns("search-id");
+            repeatSearchDispatcher.DispatchSearchWithTracking(Arg.Any<RepeatSearchRequest>()).Returns("repeat-search-id");
 
             // Non-donor input validation is out of scope for these tests; treat every request as valid.
             matchPredictionValidator.ValidateMatchProbabilityNonDonorInput(Arg.Any<SingleDonorMatchProbabilityInput>())
@@ -81,7 +81,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
 
             await functions.Search(RequestBuilders.ValidSearchRequest(parallelMatchPrediction: true).ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearch(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == true));
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == true));
         }
 
         [Test]
@@ -92,7 +92,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
 
             await functions.Search(RequestBuilders.ValidSearchRequest(parallelMatchPrediction: false).ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearch(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == false));
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == false));
         }
 
         #endregion
@@ -106,7 +106,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
 
             await functions.Search(RequestBuilders.ValidSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearch(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == false));
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == false));
         }
 
         [Test]
@@ -116,7 +116,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
 
             await functions.Search(RequestBuilders.ValidSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearch(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == true));
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == true));
         }
 
         [Test]
@@ -126,7 +126,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
 
             await functions.Search(RequestBuilders.ValidSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearch(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == false));
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == false));
         }
 
         #endregion
@@ -141,7 +141,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(parallelMatchPrediction: true).ToHttpRequest());
 
             await repeatSearchDispatcher.Received(1)
-                .DispatchSearch(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == true));
+                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == true));
         }
 
         [Test]
@@ -152,7 +152,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(parallelMatchPrediction: false).ToHttpRequest());
 
             await repeatSearchDispatcher.Received(1)
-                .DispatchSearch(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == false));
+                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == false));
         }
 
         #endregion
@@ -167,7 +167,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
 
             await repeatSearchDispatcher.Received(1)
-                .DispatchSearch(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == false));
+                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == false));
         }
 
         [Test]
@@ -178,7 +178,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
 
             await repeatSearchDispatcher.Received(1)
-                .DispatchSearch(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == true));
+                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == true));
         }
 
         [Test]
@@ -189,7 +189,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
 
             await repeatSearchDispatcher.Received(1)
-                .DispatchSearch(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == false));
+                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == false));
         }
 
         #endregion
@@ -216,7 +216,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
 
             await functions.Search(RequestBuilders.ValidSearchRequest(usePrecomputedGenotypeSets: requestValue).ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearch(Arg.Is<SearchRequest>(r => r.UsePrecomputedGenotypeSets == requestValue));
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.UsePrecomputedGenotypeSets == requestValue));
             loggedProps["UsePrecomputedGenotypeSetsSource"].Should().Be("Request");
         }
 
@@ -234,7 +234,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
 
             await functions.Search(RequestBuilders.ValidSearchRequest(usePrecomputedGenotypeSets: null).ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearch(Arg.Is<SearchRequest>(r => r.UsePrecomputedGenotypeSets == expected));
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.UsePrecomputedGenotypeSets == expected));
             loggedProps["UsePrecomputedGenotypeSetsSource"].Should().Be("FeatureFlag");
         }
 
@@ -255,7 +255,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
 
             await functions.Search(RequestBuilders.ValidSearchRequest(usePrecomputedGenotypeSets: null).ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearch(Arg.Is<SearchRequest>(r => r.UsePrecomputedGenotypeSets == expected));
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.UsePrecomputedGenotypeSets == expected));
         }
 
         [Test]
@@ -284,7 +284,8 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             var result = await functions.Search(RequestBuilders.ValidSearchRequest().ToHttpRequest());
 
             result.Should().BeOfType<JsonResult>();
-            await searchDispatcher.Received(1).DispatchSearchTrackingEvent(Arg.Any<SearchRequest>(), "search-id");
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Any<SearchRequest>());
+            ((SearchInitiationResponse)((JsonResult)result).Value).SearchIdentifier.Should().Be("search-id");
         }
 
         [Test]
@@ -296,7 +297,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             await functions.RepeatSearch(request.ToHttpRequest());
 
             await repeatSearchDispatcher.Received(1)
-                .DispatchSearch(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.UsePrecomputedGenotypeSets == true));
+                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.UsePrecomputedGenotypeSets == true));
             loggedProps["SearchRequestId"].Should().Be(request.OriginalSearchId);
             loggedProps["RepeatSearchRequestId"].Should().Be("repeat-search-id");
             loggedProps["UsePrecomputedGenotypeSetsSource"].Should().Be("FeatureFlag");
@@ -310,7 +311,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(usePrecomputedGenotypeSets: false).ToHttpRequest());
 
             await repeatSearchDispatcher.Received(1)
-                .DispatchSearch(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.UsePrecomputedGenotypeSets == false));
+                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.UsePrecomputedGenotypeSets == false));
             loggedProps["UsePrecomputedGenotypeSetsSource"].Should().Be("Request");
         }
 
