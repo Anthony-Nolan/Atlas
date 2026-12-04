@@ -539,6 +539,77 @@ platform event can also end the invocation. Stage 65 can continue after this:
 The workers and the timers continue while no invocation runs, so little work is lost.
 
 
+## Deployed version and release markers
+
+Use these to see if a problem started after a release, and which Atlas version an environment runs.
+
+### Deployed version
+
+The telemetry of every app and worker has the Atlas version in `application_Version`, for example `4.2.0`. The build reads it
+from `version.json`. Before 4.2.0, `application_Version` did not have the Atlas version. Most functions apps had `1.0.0.0`. The
+public API had the version of its project with a fourth part, for example `4.1.0.0`. The two Container Apps workers had a .NET
+version from their container image, for example `10.0.15`.
+
+Each environment has its own Application Insights resource, `<ENV>-ATLAS`. So a query on that resource gives the versions of
+that environment.
+
+Rows that the Functions host sends have no version. These are all `requests`, and the traces and exceptions that the host logs
+for a function call. The Atlas code runs in a separate worker process, and it cannot change these rows.
+
+The version of each app now:
+
+```kusto
+union traces, dependencies, customEvents, exceptions
+| where timestamp > ago(1d) and isnotempty(application_Version)
+| summarize arg_max(timestamp, application_Version) by cloud_RoleName
+| project cloud_RoleName, application_Version, lastSeen = timestamp
+```
+
+An app that sent no rows in the time range does not show. For an app that runs only at times, use a longer time range, for
+example `ago(30d)`. The donor genotype precomputation worker runs only during a data refresh.
+
+When each version ran, for each app:
+
+```kusto
+union traces, dependencies, customEvents, exceptions
+| where timestamp > ago(7d) and isnotempty(application_Version)
+| summarize firstSeen = min(timestamp), lastSeen = max(timestamp) by cloud_RoleName, application_Version
+```
+
+Failed requests, with the version of their function call. The version comes from the rows that the Atlas code of the same app
+sent with the same `operation_Id`. One operation can go through more than one app, so the query also matches on
+`cloud_RoleName`. The version is empty when the Atlas code of the app sent nothing in that call.
+
+```kusto
+requests
+| where timestamp > ago(1d) and success == false
+| join kind=leftouter (
+    union traces, dependencies, exceptions
+    | where timestamp > ago(1d) and isnotempty(application_Version)
+    | summarize atlasVersion = take_any(application_Version) by operation_Id, cloud_RoleName
+  ) on operation_Id, cloud_RoleName
+| project timestamp, cloud_RoleName, name, resultCode, atlasVersion
+```
+
+### Release markers
+
+In each stage of a release, the App Service deploy tasks create a `Deployment` annotation for each functions app. The name of
+the annotation is `Atlas Release - Release-<n>`. Its properties include `Label`, `BuildNumber`, `SourceBranch` and
+`ReleaseEnvironmentName`. A failed deployment also creates a marker: `Label` is `Success`, or `Error` when the deployment of
+that app failed. The annotations show on the charts of Application Insights.
+
+The Container Apps get their image from Terraform, earlier in the same release. They get no annotation of their own.
+
+To list the annotations:
+
+```bash
+az rest --method get --uri "https://management.azure.com/subscriptions/<subscription>/resourceGroups/<resource group>/providers/Microsoft.Insights/components/<ENV>-ATLAS/Annotations?api-version=2015-05-01&start=<from>&end=<to>"
+```
+
+The annotations do not have the Atlas version. The version of a release is the `application_Version` of the rows after its
+markers.
+
+
 ## Search
 
 ### Search error - "donor id not found"

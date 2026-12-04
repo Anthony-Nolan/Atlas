@@ -14,6 +14,7 @@ using Atlas.MatchPrediction.ExternalInterface.DependencyInjection;
 using Atlas.MatchPrediction.ExternalInterface.Settings;
 using Atlas.MultipleAlleleCodeDictionary.Settings;
 using Azure.Messaging.ServiceBus;
+using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using static Atlas.Common.Utils.Extensions.DependencyInjectionUtils;
@@ -35,6 +36,11 @@ public static class Startup
             OptionsReaderFor<MacDictionarySettings>(),
             OptionsReaderFor<GenotypeImputationSettings>(),
             ConnectionStringReader("MatchPredictionSql"));
+
+        // Container Apps do not set a cloud role name, so without this the worker's telemetry has no role name in Application Insights.
+        services.AddSingleton<ITelemetryInitializer>(sp =>
+            new CloudRoleNameTelemetryInitializer(sp.GetRequiredService<IOptions<ApplicationInsightsSettings>>().Value.CloudRoleName)
+        );
 
         services.RegisterDistributedCacheTypes(OptionsReaderFor<DistributedCacheSettings>());
 

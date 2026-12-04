@@ -33,6 +33,20 @@ namespace Atlas.Common.ApplicationInsights
             // Stamp SearchRequestId on all telemetry items for end-to-end correlation in Application Insights.
             // TryAddEnumerable prevents duplicate initializer registrations for the same reason as above.
             services.TryAddEnumerable(ServiceDescriptor.Singleton<ITelemetryInitializer, SearchRequestTelemetryInitializer>());
+
+            // Stamp the Atlas version on all telemetry items, so Application Insights shows which version each app runs.
+            services.RegisterAtlasVersionTelemetry();
+        }
+
+        /// <summary>
+        /// Registers <see cref="AtlasVersionTelemetryInitializer"/>. <see cref="RegisterAtlasLogger"/> calls it; a host that does
+        /// not call <see cref="RegisterAtlasLogger"/> calls it itself.
+        /// </summary>
+        public static IServiceCollection RegisterAtlasVersionTelemetry(this IServiceCollection services)
+        {
+            // TryAddEnumerable prevents duplicate initializer registrations when this is called more than once in the same host.
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<ITelemetryInitializer, AtlasVersionTelemetryInitializer>());
+            return services;
         }
     }
 }

@@ -4,6 +4,20 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- The Atlas version from version.json, for the telemetry of every app (AtlasVersion, AtlasVersionTelemetryInitializer). -->
+    <AtlasVersionJson>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../version.json'))</AtlasVersionJson>
+    <AtlasVersion>$([System.Text.RegularExpressions.Regex]::Match($(AtlasVersionJson), '(?&lt;="version"\s*:\s*")[^"]+').Value)</AtlasVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="AtlasVersion" Value="$(AtlasVersion)" />
+  </ItemGroup>
+
+  <Target Name="CheckAtlasVersion" BeforeTargets="BeforeBuild">
+    <Error Condition="'$(AtlasVersion)' == ''" Text="Could not read the Atlas version from version.json." />
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="Azure.Data.Tables" Version="12.11.0" />
     <PackageReference Include="Azure.Messaging.ServiceBus" Version="7.20.1" />
@@ -29,6 +43,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Atlas.Common.Test" />
     <InternalsVisibleTo Include="Atlas.Common.Test.Integration" />
+    <InternalsVisibleTo Include="Atlas.DependencyInjection.Test" />
+    <InternalsVisibleTo Include="Atlas.MatchingAlgorithm.PrecomputeWorker.Test" />
     <InternalsVisibleTo Include="Atlas.MatchPrediction.Worker.Test.Integration" />
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>

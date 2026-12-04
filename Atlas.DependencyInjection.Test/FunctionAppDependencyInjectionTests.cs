@@ -1,4 +1,5 @@
 using System.Reflection;
+using Atlas.Common.ApplicationInsights;
 using Atlas.MatchPrediction.ExternalInterface.Settings;
 using Atlas.SearchTracking.Common.ApplicationInsights;
 using AwesomeAssertions;
@@ -150,6 +151,19 @@ internal class FunctionAppDependencyInjectionTests
         var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
 
         initializers.Should().ContainSingle(initializer => initializer is SearchTrackingEventTelemetryInitializer);
+    }
+
+    /// <summary>
+    /// Without the initializer, the telemetry of the app has the version of its entry assembly, not the Atlas version.
+    /// </summary>
+    [TestCaseSource(nameof(FunctionApps))]
+    public void TelemetryConfiguration_HasTheAtlasVersionInitializer(FunctionApp app)
+    {
+        using var host = BuildHost(app);
+
+        var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
+
+        initializers.Should().ContainSingle(initializer => initializer is AtlasVersionTelemetryInitializer);
     }
 
     private static IHost BuildHost(FunctionApp app, Action<Dictionary<string, string?>>? changeSettings = null) =>
