@@ -15,6 +15,7 @@ using Atlas.MatchingAlgorithm.Settings;
 using Atlas.MultipleAlleleCodeDictionary.ExternalInterface;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Channels;
@@ -391,12 +392,16 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh.HlaProcessing
         {
             try
             {
+                LogMemoryUse("before the upfront setup");
+
                 using (logger.RunTimed("HLA PROCESSOR: Caching HlaMetadataDictionary tables", LogLevel.Info, true))
                 {
                     // Cloud tables are cached for performance reasons
                     var dictionaryCacheControl = hlaMetadataDictionaryFactory.BuildCacheControl(hlaNomenclatureVersion);
                     await dictionaryCacheControl.PreWarmAllCaches();
                 }
+
+                LogMemoryUse("after caching the HlaMetadataDictionary tables");
 
                 using (logger.RunTimed("HLA PROCESSOR: Caching all MACs", LogLevel.Info, true))
                 {
@@ -405,6 +410,8 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh.HlaProcessing
                     // One streamed pass over the MAC table up front replaces the lot.
                     await macDictionary.PreWarmAllMacs();
                 }
+
+                LogMemoryUse("after caching all MACs");
 
                 using (logger.RunTimed("HLA PROCESSOR: Inserting new P-Groups to database", LogLevel.Info, true))
                 {
@@ -432,5 +439,31 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh.HlaProcessing
                 throw;
             }
         }
+
+        /// <summary>
+        /// Logs how much memory the caches of the upfront setup hold, so that each part's share can be read from the traces
+        /// (see ATL-629: the stage used more memory than an EP1 plan has).
+        /// </summary>
+        /// <remarks>
+        /// Forces a full garbage collection first, so that the live size is measured, not the garbage that is not collected yet.
+        /// It takes a second or two, three times per run of the stage, and also frees the garbage of loading the caches before
+        /// the donor batches start.
+        /// </remarks>
+        private void LogMemoryUse(string point)
+        {
+            var liveManagedMb = GC.GetTotalMemory(forceFullCollection: true) / BytesPerMb;
+            using var process = Process.GetCurrentProcess();
+            var privateMb = process.PrivateMemorySize64 / BytesPerMb;
+
+            logger.SendTrace(
+                $"HLA PROCESSOR: Memory {point}: live managed heap {liveManagedMb} MB, process private bytes {privateMb} MB.",
+                props: new Dictionary<string, string>
+                {
+                    { "LiveManagedHeapMb", liveManagedMb.ToString() },
+                    { "PrivateBytesMb", privateMb.ToString() }
+                });
+        }
+
+        private const long BytesPerMb = 1024 * 1024;
     }
 }

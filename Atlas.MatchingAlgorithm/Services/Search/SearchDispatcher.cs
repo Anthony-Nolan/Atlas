@@ -17,9 +17,19 @@ namespace Atlas.MatchingAlgorithm.Services.Search
 {
     public interface ISearchDispatcher
     {
+        /// <summary>
+        /// Validates the request and queues the search. Sends no search tracking event.
+        /// </summary>
+        /// <returns>A unique identifier for the dispatched search request</returns>
         Task<string> DispatchSearch(SearchRequest matchingRequest);
 
-        Task DispatchSearchTrackingEvent(SearchRequest searchRequest, string id);
+        /// <summary>
+        /// Validates the request, publishes the <see cref="SearchTrackingEventType.SearchRequested"/> event, and only then
+        /// queues the search, so search tracking always gets <c>SearchRequested</c> before any event of the search itself.
+        /// If queueing fails, the exception is thrown on, and search tracking keeps a request with no attempts.
+        /// </summary>
+        /// <returns>A unique identifier for the dispatched search request</returns>
+        Task<string> DispatchSearchWithTracking(SearchRequest matchingRequest);
     }
 
     public class SearchDispatcher : ISearchDispatcher
@@ -38,23 +48,38 @@ namespace Atlas.MatchingAlgorithm.Services.Search
             this.logger = logger;
         }
 
-        /// <returns>A unique identifier for the dispatched search request</returns>
         public async Task<string> DispatchSearch(SearchRequest matchingRequest)
         {
-            await new SearchRequestValidator().ValidateAndThrowAsync(matchingRequest);
-            var searchRequestId = Guid.NewGuid().ToString();
+            var searchRequestId = await ValidateAndCreateId(matchingRequest);
+            await PublishSearch(matchingRequest, searchRequestId);
+            return searchRequestId;
+        }
 
+        public async Task<string> DispatchSearchWithTracking(SearchRequest matchingRequest)
+        {
+            var searchRequestId = await ValidateAndCreateId(matchingRequest);
+            await PublishSearchRequestedEvent(matchingRequest, searchRequestId);
+            await PublishSearch(matchingRequest, searchRequestId);
+            return searchRequestId;
+        }
+
+        private static async Task<string> ValidateAndCreateId(SearchRequest matchingRequest)
+        {
+            await new SearchRequestValidator().ValidateAndThrowAsync(matchingRequest);
+            return Guid.NewGuid().ToString();
+        }
+
+        private async Task PublishSearch(SearchRequest matchingRequest, string searchRequestId)
+        {
             var identifiedSearchRequest = new IdentifiedSearchRequest
             {
                 SearchRequest = matchingRequest,
                 Id = searchRequestId
             };
             await searchServiceBusClient.PublishToSearchRequestsTopic(identifiedSearchRequest);
-
-            return searchRequestId;
         }
 
-        public async Task DispatchSearchTrackingEvent(SearchRequest searchRequest, string id)
+        private async Task PublishSearchRequestedEvent(SearchRequest searchRequest, string id)
         {
             var searchRequestedEvent = new SearchRequestedEvent
             {
@@ -71,7 +96,7 @@ namespace Atlas.MatchingAlgorithm.Services.Search
                 DonorRegistryCodes = searchRequest.DonorRegistryCodes
             };
 
-            // Sent before the Service Bus message: the publish can fail after its retries, and the search is in the queue already.
+            // Sent before the Service Bus message: the publish can fail after its retries, and then the search is not queued.
             logger.SendSearchTrackingEvent(searchRequestedEvent, SearchTrackingEventType.SearchRequested);
             await searchTrackingServiceBusClient.PublishSearchTrackingEvent(searchRequestedEvent, SearchTrackingEventType.SearchRequested);
         }
