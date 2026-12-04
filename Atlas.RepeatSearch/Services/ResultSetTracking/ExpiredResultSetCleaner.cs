@@ -13,8 +13,9 @@ public interface IExpiredResultSetCleaner
 {
     /// <summary>
     /// Deletes the result sets of original searches that were last used before the retention period, one set at a time: the donor codes in
-    /// batches, then the set row. Stops at the time limit of a run, or when no expired set is left. A set that a run does not finish stays
-    /// marked as being deleted, and the next run continues it first.
+    /// batches, then marks the set expired. The set row stays, so that a repeat search of the original search fails at once as expired.
+    /// Stops at the time limit of a run, or when no expired set is left to delete. A set that a run does not finish stays marked as being
+    /// deleted, and the next run continues it first.
     /// </summary>
     Task DeleteExpiredResultSets(CancellationToken cancellationToken);
 }
@@ -99,10 +100,11 @@ internal class ExpiredResultSetCleaner : IExpiredResultSetCleaner
                 var deletedRows = await canonicalResultSetRepository.DeleteResultsBatch(setId.Value, batchSize, cancellationToken);
                 rowCount += deletedRows;
 
-                // Nothing adds rows to a set that is being deleted, so a short batch was the last one.
+                // Nothing adds rows to a set that is being deleted, so a short batch was the last one. Then the set is marked expired, and
+                // the set row stays.
                 if (deletedRows < batchSize)
                 {
-                    await canonicalResultSetRepository.DeleteResultSet(setId.Value, cancellationToken);
+                    await canonicalResultSetRepository.MarkResultSetExpired(setId.Value, cancellationToken);
                     setCount++;
                     setId = null;
                 }

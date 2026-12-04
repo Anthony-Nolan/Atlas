@@ -104,35 +104,79 @@ namespace Atlas.RepeatSearch.Test.Services.Search
         }
 
         [Test]
-        public async Task IsOriginalSearchResultSetStored_WhenResultSetIsStored_ReturnsTrue()
-        {
-            var isStored = await repeatSearchValidator.IsOriginalSearchResultSetStored(fixture.Create<string>());
-
-            isStored.Should().BeTrue();
-        }
-
-        [Test]
-        public async Task IsOriginalSearchResultSetStored_WhenResultSetIsNotStored_ReturnsFalse()
+        public async Task IsOriginalSearchResultSetNotStoredYet_WhenResultSetIsNotStored_ReturnsTrue()
         {
             var searchId = fixture.Create<string>();
             canonicalResultSetRepository.GetCanonicalResultSetSummary(searchId).Returns(null as CanonicalResultSet);
 
-            var isStored = await repeatSearchValidator.IsOriginalSearchResultSetStored(searchId);
+            var isNotStoredYet = await repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(searchId);
 
-            isStored.Should().BeFalse();
+            isNotStoredYet.Should().BeTrue();
         }
 
-        [TestCase(CanonicalResultSetStatus.InProgress)]
+        [Test]
+        public async Task IsOriginalSearchResultSetNotStoredYet_WhenResultSetIsInProgress_ReturnsTrue()
+        {
+            var searchId = fixture.Create<string>();
+            canonicalResultSetRepository.GetCanonicalResultSetSummary(searchId)
+                .Returns(new CanonicalResultSet { Status = CanonicalResultSetStatus.InProgress });
+
+            var isNotStoredYet = await repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(searchId);
+
+            isNotStoredYet.Should().BeTrue();
+        }
+
+        [Test]
+        public async Task IsOriginalSearchResultSetNotStoredYet_WhenResultSetIsComplete_ReturnsFalse()
+        {
+            var isNotStoredYet = await repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(fixture.Create<string>());
+
+            isNotStoredYet.Should().BeFalse();
+        }
+
         [TestCase(CanonicalResultSetStatus.Deleting)]
-        public async Task IsOriginalSearchResultSetStored_WhenResultSetIsNotComplete_ReturnsFalse(CanonicalResultSetStatus status)
+        [TestCase(CanonicalResultSetStatus.Expired)]
+        public async Task IsOriginalSearchResultSetNotStoredYet_WhenResultSetHasExpired_ReturnsFalse(CanonicalResultSetStatus status)
         {
             var searchId = fixture.Create<string>();
             canonicalResultSetRepository.GetCanonicalResultSetSummary(searchId)
                 .Returns(new CanonicalResultSet { Status = status });
 
-            var isStored = await repeatSearchValidator.IsOriginalSearchResultSetStored(searchId);
+            var isNotStoredYet = await repeatSearchValidator.IsOriginalSearchResultSetNotStoredYet(searchId);
 
-            isStored.Should().BeFalse();
+            isNotStoredYet.Should().BeFalse();
+        }
+
+        [TestCase(CanonicalResultSetStatus.Deleting)]
+        [TestCase(CanonicalResultSetStatus.Expired)]
+        public async Task ValidateRepeatSearchRequest_WhenOriginalResultSetHasExpired_ThrowsExpiredError(CanonicalResultSetStatus status)
+        {
+            var searchId = fixture.Create<string>();
+            var repeatSearch = BuildValidRepeatSearch(searchId);
+            canonicalResultSetRepository.MarkResultSetUsed(searchId).Returns(false);
+            canonicalResultSetRepository.GetCanonicalResultSetSummary(searchId)
+                .Returns(new CanonicalResultSet { Status = status });
+
+            var act = () => repeatSearchValidator.ValidateRepeatSearchAndThrow(repeatSearch);
+
+            (await act.Should().ThrowAsync<ValidationException>())
+                .Which.Message.Should().Contain(searchId).And.Contain("stored results of the original search have expired");
+        }
+
+        [TestCase(null)]
+        [TestCase(CanonicalResultSetStatus.InProgress)]
+        public async Task ValidateRepeatSearchRequest_WhenOriginalResultSetIsNotStored_ThrowsNoRecordError(CanonicalResultSetStatus? status)
+        {
+            var searchId = fixture.Create<string>();
+            var repeatSearch = BuildValidRepeatSearch(searchId);
+            canonicalResultSetRepository.MarkResultSetUsed(searchId).Returns(false);
+            canonicalResultSetRepository.GetCanonicalResultSetSummary(searchId)
+                .Returns(status == null ? null : new CanonicalResultSet { Status = status.Value });
+
+            var act = () => repeatSearchValidator.ValidateRepeatSearchAndThrow(repeatSearch);
+
+            (await act.Should().ThrowAsync<ValidationException>())
+                .Which.Message.Should().Contain(searchId).And.Contain("there is no record of the original search");
         }
 
         [Test]
@@ -154,5 +198,12 @@ namespace Atlas.RepeatSearch.Test.Services.Search
 
             await act.Should().ThrowAsync<ValidationException>();
         }
+
+        private RepeatSearchRequest BuildValidRepeatSearch(string searchId) => new()
+        {
+            SearchRequest = new SearchRequestBuilder().Build(),
+            OriginalSearchId = searchId,
+            SearchCutoffDate = fixture.Create<DateTimeOffset>()
+        };
     }
 }

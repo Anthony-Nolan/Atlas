@@ -119,23 +119,36 @@ namespace Atlas.RepeatSearch.Test.Services.ResultSetTracking
         }
 
         [TestCase(CanonicalResultSetStatus.Deleting)]
-        [TestCase(null)]
-        public async Task StoreOriginalSearchResults_WhenRetentionJobIsDeletingSet_ThrowsSoThatMessageIsDeliveredAgain(
-            CanonicalResultSetStatus? status)
+        [TestCase(CanonicalResultSetStatus.Expired)]
+        public async Task StoreOriginalSearchResults_WhenSetHasExpired_DoesNotStoreAndDoesNotThrow(CanonicalResultSetStatus status)
         {
             canonicalResultSetRepository.StartStoringResultSet(default).ReturnsForAnyArgs((CanonicalResultSetStoreClaim)null);
             canonicalResultSetRepository.GetCanonicalResultSetSummary(searchRequestId)
-                .Returns(status == null ? null : new CanonicalResultSet { Status = status.Value });
+                .Returns(new CanonicalResultSet { Status = status });
+
+            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: false));
+
+            await act.Should().NotThrowAsync();
+            await blobDownloader.DidNotReceiveWithAnyArgs().OpenRead(default, default);
+            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().AddResultsChunk(default, default);
+            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().CompleteResultSet(default);
+            logger.Received(1).SendTrace(
+                Arg.Is<string>(m => m.Contains(searchRequestId)),
+                LogLevel.Warn,
+                Arg.Any<Dictionary<string, string>>());
+        }
+
+        [Test]
+        public async Task StoreOriginalSearchResults_WhenNoClaimAndNoSet_Throws()
+        {
+            canonicalResultSetRepository.StartStoringResultSet(default).ReturnsForAnyArgs((CanonicalResultSetStoreClaim)null);
+            canonicalResultSetRepository.GetCanonicalResultSetSummary(searchRequestId).Returns(null as CanonicalResultSet);
 
             var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: false));
 
             (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain(searchRequestId);
             await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().AddResultsChunk(default, default);
             await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().CompleteResultSet(default);
-            logger.Received(1).SendException(
-                Arg.Any<InvalidOperationException>(),
-                LogLevel.Error,
-                Arg.Is<Dictionary<string, string>>(p => p["SearchRequestId"] == searchRequestId));
         }
 
         [Test]

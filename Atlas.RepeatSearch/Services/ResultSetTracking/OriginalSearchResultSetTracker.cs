@@ -95,10 +95,7 @@ namespace Atlas.RepeatSearch.Services.ResultSetTracking
             var claim = await canonicalResultSetRepository.StartStoringResultSet(searchRequestId);
             if (claim == null)
             {
-                await ThrowIfRetentionJobIsDeletingSet(searchRequestId);
-
-                // A repeat delivery of the message, after the set was stored.
-                logger.SendTrace($"Original search results of search {searchRequestId} are already stored.");
+                await HandleStoreWithoutClaim(searchRequestId);
                 return;
             }
 
@@ -157,24 +154,33 @@ namespace Atlas.RepeatSearch.Services.ResultSetTracking
         }
 
         /// <summary>
-        /// The store also gets no claim when the retention job is deleting the set, for example on a replay of a dead-lettered store
-        /// message, and the job then deletes the set. So the store fails, and the message is not completed: Service Bus delivers it
-        /// again, and a delivery after the delete stores the set again. If the delete takes longer than all the deliveries, the message
-        /// goes to the dead-letter queue again, and can be replayed after the delete.
+        /// The store gets no claim when the set is complete: a repeat delivery of the message, after the set was stored.
+        /// It also gets no claim when the retention job is deleting the set or has expired it, for example on a replay of a dead-lettered
+        /// store message. The job never makes such a set storable again, so the store does not fail: a failure would only make Service Bus
+        /// deliver the message again, until it goes to the dead-letter queue. A repeat search of the original search fails as expired.
+        /// No other status gives no claim, so for any other status, or no set, the store fails.
         /// </summary>
-        private async Task ThrowIfRetentionJobIsDeletingSet(string searchRequestId)
+        private async Task HandleStoreWithoutClaim(string searchRequestId)
         {
             var status = (await canonicalResultSetRepository.GetCanonicalResultSetSummary(searchRequestId))?.Status;
-            if (status == CanonicalResultSetStatus.Complete)
+            switch (status)
             {
-                return;
+                case CanonicalResultSetStatus.Complete:
+                    logger.SendTrace($"Original search results of search {searchRequestId} are already stored.");
+                    return;
+                case CanonicalResultSetStatus.Deleting:
+                case CanonicalResultSetStatus.Expired:
+                    logger.SendTrace(
+                        $"The stored results of search {searchRequestId} have expired (status: {status}), so they are not stored again. " +
+                        "A repeat search of this search fails as expired. To store the results again, see " +
+                        "\"Storing the results of an expired search again\" in README_Support.",
+                        LogLevel.Warn);
+                    return;
+                default:
+                    throw new InvalidOperationException(
+                        $"The result set of search {searchRequestId} gave no claim to store it, but its status is " +
+                        $"{status?.ToString() ?? "not stored"}. The message fails, so that it is delivered again.");
             }
-
-            // Deleting, or no set if the job deleted it after the claim.
-            throw new InvalidOperationException(
-                $"The retention job is deleting the result set of search {searchRequestId} (status: {status?.ToString() ?? "deleted"}), " +
-                "so its results are not stored now. The message fails, so that it is delivered again: a delivery after the delete stores " +
-                "the results. If the message goes to the dead-letter queue, replay it after the job has deleted the set.");
         }
 
         public async Task<bool> ApplySearchResultDiff(RepeatSearchHistoryRecord historyRecord, SearchResultDifferential searchResultDifferential)

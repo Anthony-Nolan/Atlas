@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using Atlas.RepeatSearch.Data.Models;
 using Atlas.RepeatSearch.Data.Repositories;
 using Atlas.RepeatSearch.Data.Settings;
@@ -419,11 +420,69 @@ public class CanonicalResultSetRepositoryTests
 
         var firstSetId = await repository.StartDeletingExpiredResultSet(ExpiryCutOff, CancellationToken.None);
         await repository.DeleteResultsBatch(olderClaim.SetId, 10, CancellationToken.None);
-        await repository.DeleteResultSet(olderClaim.SetId, CancellationToken.None);
+        await repository.MarkResultSetExpired(olderClaim.SetId, CancellationToken.None);
         var secondSetId = await repository.StartDeletingExpiredResultSet(ExpiryCutOff, CancellationToken.None);
 
         firstSetId.Should().Be(olderClaim.SetId);
         secondSetId.Should().Be(newerClaim.SetId);
+    }
+
+    [Test]
+    public async Task StartDeletingExpiredResultSet_WithOlderExpiredSet_TakesOldestSetThatIsNotExpired()
+    {
+        await StoreExpiredSet(fixture.Create<string>(), ExpiryCutOff.AddDays(-2));
+        var claim = await StoreCompleteSet(searchRequestId, fixture.CreateMany<string>().ToList());
+        await SetLastUsedAt(claim.SetId, ExpiryCutOff.AddDays(-1));
+
+        var setId = await repository.StartDeletingExpiredResultSet(ExpiryCutOff, CancellationToken.None);
+
+        setId.Should().Be(claim.SetId);
+    }
+
+    [Test]
+    public async Task StartDeletingExpiredResultSet_WhenOnlyExpiredSetsAreOlderThanCutOff_ReturnsNull()
+    {
+        await StoreExpiredSet(searchRequestId, ExpiryCutOff.AddDays(-1));
+
+        var setId = await repository.StartDeletingExpiredResultSet(ExpiryCutOff, CancellationToken.None);
+
+        setId.Should().BeNull();
+        (await repository.GetCanonicalResultSetSummary(searchRequestId)).Status.Should().Be(CanonicalResultSetStatus.Expired);
+    }
+
+    [Test]
+    public async Task StartDeletingExpiredResultSetSql_WithLastUsedAtIndexHint_SeeksFilteredIndexWithoutSortOrLookup()
+    {
+        // The hint makes the test independent of the small test data, for which SQL Server can choose another plan. A filtered index that
+        // cannot serve the query fails with error 8622, so the plan shows that the claim can use the index.
+        var tableReference = $"FROM {CanonicalResultSet.QualifiedTableName}";
+        var sql = CanonicalResultSetRepository.StartDeletingExpiredResultSetSql;
+        sql.Should().Contain(tableReference);
+        var hintedSql = sql.Replace(tableReference, $"{tableReference} WITH (INDEX({CanonicalResultSet.LastUsedAtIndexName}))");
+
+        string planXml;
+        await using (var connection = new SqlConnection(IntegrationTestSetUp.ConnectionString))
+        {
+            await connection.OpenAsync();
+            // SET SHOWPLAN_XML must be the only statement in its batch. While it is on, SQL Server returns the plan of each batch and
+            // does not run it.
+            await connection.ExecuteAsync("SET SHOWPLAN_XML ON");
+            planXml = await connection.ExecuteScalarAsync<string>(
+                "DECLARE @cutOff datetimeoffset = SYSDATETIMEOFFSET(); " +
+                $"DECLARE @Deleting int = {(int)CanonicalResultSetStatus.Deleting};" + hintedSql);
+            await connection.ExecuteAsync("SET SHOWPLAN_XML OFF");
+        }
+
+        XNamespace showplan = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var operators = XDocument.Parse(planXml).Descendants(showplan + "RelOp").ToList();
+        // The index is filtered, so the seek does not read past the expired sets. The index includes the status, so the seek needs no
+        // lookup. An index on LastUsedAt alone also gives a seek with no sort, but it is not filtered and needs a lookup.
+        operators.Should().Contain(op =>
+            (string)op.Attribute("PhysicalOp") == "Index Seek" &&
+            op.Descendants(showplan + "Object").Any(o =>
+                (string)o.Attribute("Index") == $"[{CanonicalResultSet.LastUsedAtIndexName}]" && (bool?)o.Attribute("Filtered") == true));
+        operators.Should().NotContain(op => (string)op.Attribute("PhysicalOp") == "Sort");
+        operators.Should().NotContain(op => op.Elements(showplan + "IndexScan").Any(s => (bool?)s.Attribute("Lookup") == true));
     }
 
     [Test]
@@ -478,6 +537,31 @@ public class CanonicalResultSetRepositoryTests
     }
 
     [Test]
+    public async Task StartStoringResultSet_WhenSetHasExpired_ReturnsNullAndKeepsSetExpired()
+    {
+        // For example, a replay of a dead-lettered store message for a set that the retention job has deleted.
+        await StoreExpiredSet(searchRequestId, ExpiryCutOff.AddDays(-1));
+
+        var replayClaim = await repository.StartStoringResultSet(searchRequestId);
+
+        replayClaim.Should().BeNull();
+        (await repository.GetCanonicalResultSetSummary(searchRequestId)).Status.Should().Be(CanonicalResultSetStatus.Expired);
+        (await GetStoredDonorCodes()).Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task MarkResultSetUsed_ForExpiredSet_ReturnsFalseAndKeepsLastUsedAt()
+    {
+        var oldDate = ExpiryCutOff.AddDays(-1);
+        await StoreExpiredSet(searchRequestId, oldDate);
+
+        var isMarked = await repository.MarkResultSetUsed(searchRequestId);
+
+        isMarked.Should().BeFalse();
+        (await repository.GetCanonicalResultSetSummary(searchRequestId)).LastUsedAt.Should().Be(oldDate);
+    }
+
+    [Test]
     public async Task DeleteResultsBatch_DeletesAtMostBatchSizeRows_OnlyFromThatSet()
     {
         var claim = await StoreCompleteSet(searchRequestId, fixture.CreateMany<string>(5).ToList());
@@ -495,25 +579,30 @@ public class CanonicalResultSetRepositoryTests
     }
 
     [Test]
-    public async Task DeleteResultSet_ForSetBeingDeleted_DeletesSetRow()
+    public async Task MarkResultSetExpired_ForSetBeingDeleted_MarksItExpiredAndKeepsRowAndLastUsedAt()
     {
+        var oldDate = ExpiryCutOff.AddDays(-1);
         var claim = await StoreCompleteSet(searchRequestId, fixture.CreateMany<string>().ToList());
-        await SetLastUsedAt(claim.SetId, ExpiryCutOff.AddDays(-1));
+        await SetLastUsedAt(claim.SetId, oldDate);
         await repository.StartDeletingExpiredResultSet(ExpiryCutOff, CancellationToken.None);
         await repository.DeleteResultsBatch(claim.SetId, 10, CancellationToken.None);
 
-        await repository.DeleteResultSet(claim.SetId, CancellationToken.None);
+        await repository.MarkResultSetExpired(claim.SetId, CancellationToken.None);
 
-        (await repository.GetCanonicalResultSetSummary(searchRequestId)).Should().BeNull();
+        var set = await repository.GetCanonicalResultSetSummary(searchRequestId);
+        set.Should().NotBeNull();
+        set.Id.Should().Be(claim.SetId);
+        set.Status.Should().Be(CanonicalResultSetStatus.Expired);
+        set.LastUsedAt.Should().Be(oldDate);
     }
 
     [Test]
-    public async Task DeleteResultSet_ForCompleteSet_KeepsSet()
+    public async Task MarkResultSetExpired_ForCompleteSet_KeepsSetComplete()
     {
         var donorCodes = fixture.CreateMany<string>().ToList();
         var claim = await StoreCompleteSet(searchRequestId, donorCodes);
 
-        await repository.DeleteResultSet(claim.SetId, CancellationToken.None);
+        await repository.MarkResultSetExpired(claim.SetId, CancellationToken.None);
 
         (await repository.GetCanonicalResultSetSummary(searchRequestId)).Status.Should().Be(CanonicalResultSetStatus.Complete);
         (await GetStoredDonorCodes()).Should().BeEquivalentTo(donorCodes);
@@ -525,6 +614,19 @@ public class CanonicalResultSetRepositoryTests
         await repository.AddResultsChunk(claim, donorCodes);
         await repository.CompleteResultSet(claim);
         return claim;
+    }
+
+    /// <summary>
+    /// Stores a set and expires it as the retention job does. Call it before the test makes other sets older than the cut-off: the job
+    /// takes the oldest set first.
+    /// </summary>
+    private async Task StoreExpiredSet(string id, DateTimeOffset lastUsedAt)
+    {
+        var claim = await StoreCompleteSet(id, fixture.CreateMany<string>().ToList());
+        await SetLastUsedAt(claim.SetId, lastUsedAt);
+        (await repository.StartDeletingExpiredResultSet(ExpiryCutOff, CancellationToken.None)).Should().Be(claim.SetId);
+        await repository.DeleteResultsBatch(claim.SetId, 10, CancellationToken.None);
+        await repository.MarkResultSetExpired(claim.SetId, CancellationToken.None);
     }
 
     private static async Task SetLastUsedAt(int setId, DateTimeOffset lastUsedAt)

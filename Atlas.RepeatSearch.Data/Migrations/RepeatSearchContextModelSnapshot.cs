@@ -49,7 +49,11 @@ namespace Atlas.RepeatSearch.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("LastUsedAt");
+                    b.HasIndex("LastUsedAt")
+                        .HasDatabaseName("IX_CanonicalResultSets_LastUsedAt")
+                        .HasFilter("[Status] <> 3");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("LastUsedAt"), new[] { "Status" });
 
                     b.HasIndex("OriginalSearchRequestId")
                         .IsUnique();
