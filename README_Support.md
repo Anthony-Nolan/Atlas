@@ -112,7 +112,9 @@ of memory), the invocation gets a cancellation. It then:
 4. fails, so that Service Bus delivers the request again.
 
 The new delivery claims the record and continues from the last completed stage. If the lease is still the short
-lease of the stopped invocation, the new delivery waits until it ends (2 minutes at most) and tries once more. So the
+lease of the stopped invocation, the new delivery waits until it ends (2 minutes at most) and tries once more. If
+the stopped invocation is still running then, and still renews its short lease, the new delivery fails with
+`DataRefreshShortLeaseStillHeldException`, and Service Bus delivers the request again. So the
 refresh continues within a few minutes of the restart. The trace "The Functions host is shutting down" shows when this
 happened.
 

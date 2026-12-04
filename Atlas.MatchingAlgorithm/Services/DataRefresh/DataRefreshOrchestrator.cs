@@ -196,7 +196,10 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         /// An invocation that runs normally renews its lease to <see cref="LeaseTimings.LeaseDuration"/> every
         /// <see cref="LeaseTimings.RenewalInterval"/>, so its lease ends much later than a short one. A duplicate delivery
         /// while such a lease is held is refused at once, as before. One more try only, so that two invocations never wait
-        /// for each other in a loop: if the short lease is still held then, its invocation is still running.
+        /// for each other in a loop: if the short lease is still held then, its invocation is still running, and this
+        /// invocation throws <see cref="DataRefreshShortLeaseStillHeldException"/>, so that Service Bus delivers the request
+        /// again. It does not complete the request: the stopping invocation cannot deliver it again, because its own delivery
+        /// was already abandoned.
         /// </para>
         /// </remarks>
         private async Task<bool> TryClaimLease(int recordId, Guid leaseOwner, LeaseTimings timings, CancellationToken shutdownToken)
@@ -226,7 +229,22 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
 
             await Task.Delay(wait, shutdownToken);
 
-            return await dataRefreshHistoryRepository.TryClaimRefreshLease(recordId, leaseOwner, DateTime.UtcNow, timings.LeaseDuration);
+            if (await dataRefreshHistoryRepository.TryClaimRefreshLease(recordId, leaseOwner, DateTime.UtcNow, timings.LeaseDuration))
+            {
+                return true;
+            }
+
+            // Still a short lease: the invocation of the stopping host is still running, and its heartbeat renewed the short
+            // lease. Returning false would complete the request, and the stopping invocation cannot put the request back on the
+            // topic: its delivery was already abandoned. The record would then wait for the watchdog. So throw instead, and
+            // Service Bus delivers the request again.
+            var stillShortLease = await FindShortLeaseOfAnotherInvocation(recordId, leaseOwner, timings);
+            if (stillShortLease != null)
+            {
+                throw new DataRefreshShortLeaseStillHeldException(recordId, stillShortLease.Value.Holder, stillShortLease.Value.ExpiresUtc);
+            }
+
+            return false;
         }
 
         /// <returns>

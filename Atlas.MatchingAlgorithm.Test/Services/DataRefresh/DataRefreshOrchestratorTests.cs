@@ -7,6 +7,7 @@ using Atlas.Common.Utils.Http;
 using Atlas.MatchingAlgorithm.ApplicationInsights.ContextAwareLogging;
 using Atlas.MatchingAlgorithm.Data.Persistent.Models;
 using Atlas.MatchingAlgorithm.Data.Persistent.Repositories;
+using Atlas.MatchingAlgorithm.Exceptions;
 using Atlas.MatchingAlgorithm.Models.AzureManagement;
 using Atlas.MatchingAlgorithm.Models.DataRefresh;
 using Atlas.MatchingAlgorithm.Services.AzureManagement;
@@ -781,11 +782,28 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
         }
 
         [Test]
-        public async Task OrchestrateDataRefresh_WhenTheShortLeaseIsStillHeldAfterTheWait_DoesNotRunAnyStage()
+        public async Task OrchestrateDataRefresh_WhenTheShortLeaseIsStillHeldAfterTheWait_ThrowsWithoutRunningAnyStage()
         {
-            // Only one more try, so that two invocations never wait for each other in a loop.
+            // Only one more try, so that two invocations never wait for each other in a loop. Then throws, so that Service Bus
+            // delivers the request again: the stopping invocation cannot, because its own delivery was already abandoned.
             RefuseTheLeaseClaim();
             GivenTheRecordIsHeldByAnotherInvocationUntil(DateTime.UtcNow.AddSeconds(-10));
+
+            await dataRefreshOrchestrator.Invoking(o => o.OrchestrateDataRefresh(DefaultRecordId))
+                .Should().ThrowAsync<DataRefreshShortLeaseStillHeldException>();
+
+            await dataRefreshHistoryRepository.ReceivedWithAnyArgs(2).TryClaimRefreshLease(default, default, default, default);
+            await dataRefreshRunner.DidNotReceiveWithAnyArgs().RefreshData(default, default);
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheRecordIsHeldWithANormalLeaseAfterTheWait_RefusesWithoutThrowing()
+        {
+            // Another invocation claimed the record during the wait, and now holds a normal lease: the request is not needed.
+            RefuseTheLeaseClaim();
+            dataRefreshHistoryRepository.FindRecord(DefaultRecordId).Returns(
+                HeldByAnotherInvocationUntil(DateTime.UtcNow.AddSeconds(-10)),
+                HeldByAnotherInvocationUntil(DateTime.UtcNow.AddMinutes(30)));
 
             await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
 
@@ -847,12 +865,14 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
 
         private void GivenTheRecordIsHeldByAnotherInvocationUntil(DateTime leaseExpiresUtc)
         {
-            dataRefreshHistoryRepository.FindRecord(DefaultRecordId).Returns(DataRefreshRecordBuilder.New
-                .With(r => r.Id, DefaultRecordId)
-                .With(r => r.LeaseOwner, Guid.NewGuid())
-                .With(r => r.LeaseExpiresUtc, leaseExpiresUtc)
-                .Build());
+            dataRefreshHistoryRepository.FindRecord(DefaultRecordId).Returns(HeldByAnotherInvocationUntil(leaseExpiresUtc));
         }
+
+        private static DataRefreshRecord HeldByAnotherInvocationUntil(DateTime leaseExpiresUtc) => DataRefreshRecordBuilder.New
+            .With(r => r.Id, DefaultRecordId)
+            .With(r => r.LeaseOwner, Guid.NewGuid())
+            .With(r => r.LeaseExpiresUtc, leaseExpiresUtc)
+            .Build();
 
         #endregion
 

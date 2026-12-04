@@ -211,16 +211,19 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
 
                 return DataRefreshRunResult.Completed(refreshRecord.HlaNomenclatureVersion);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (cancellationToken.IsCancellationRequested)
             {
                 // Deliberately no teardown. The run was aborted because the lease was lost, so another invocation now
                 // owns this record - and the dormant database it is refreshing. Scaling that database back down
                 // underneath it would be actively harmful; the invocation that now holds the lease is responsible for
                 // its own teardown. Or the run was stopped because the Functions host is shutting down, and the next
-                // invocation continues the record on the same database. The orchestrator logs which of the two it was.
+                // invocation continues the record on the same database: the scale-up stage is already complete, so that
+                // invocation would not scale the database up again. The orchestrator logs which of the two it was.
+                // Any exception, not only a cancellation: once the run is cancelled, a stage can also fail in other ways, for
+                // example on a connection that the shutdown closed.
                 logger.SendTrace(
                     $"{LoggingPrefix} Refresh aborted: the run of record {refreshRecordId} was cancelled, because the lease was lost or the " +
-                    "Functions host is shutting down.", LogLevel.Warn);
+                    $"Functions host is shutting down. No teardown. Exception: {ex}", LogLevel.Warn);
                 throw;
             }
             catch (Exception ex)
