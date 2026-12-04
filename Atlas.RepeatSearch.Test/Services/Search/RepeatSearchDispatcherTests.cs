@@ -67,18 +67,60 @@ namespace Atlas.RepeatSearch.Test.Services.Search
                 Arg.Is<IdentifiedRepeatSearchRequest>(r => r.RepeatSearchId != null));
         }
 
-        [Test]
-        public void DispatchRepeatSearch_ValidatesRepeatSearchRequest()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DispatchRepeatSearch_WhenRequestIsInvalid_ThrowsAndPublishesNothing(bool withTracking)
         {
             var invalidSearchRequest = new RepeatSearchRequest();
 
-            Assert.ThrowsAsync<ValidationException>(() => repeatSearchDispatcher.DispatchSearch(invalidSearchRequest));
+            Assert.ThrowsAsync<ValidationException>(() => Dispatch(invalidSearchRequest, withTracking));
+
+            repeatSearchServiceBusClient.ReceivedCalls().Should().BeEmpty();
+            searchTrackingServiceBusClient.ReceivedCalls().Should().BeEmpty();
+        }
+
+        [TestCase(false, 0)]
+        [TestCase(true, 1)]
+        public async Task DispatchRepeatSearch_PublishesSearchRequestedOnlyWithTracking(bool withTracking, int expectedSearchRequestedEvents)
+        {
+            await Dispatch(BuildValidRepeatSearchRequest(), withTracking);
+
+            await searchTrackingServiceBusClient.Received(expectedSearchRequestedEvents)
+                .PublishSearchTrackingEvent(Arg.Any<SearchRequestedEvent>(), SearchTrackingEventType.SearchRequested);
+            await repeatSearchServiceBusClient.Received(1).PublishToRepeatSearchRequestsTopic(Arg.Any<IdentifiedRepeatSearchRequest>());
         }
 
         [Test]
-        public async Task DispatchSearchTrackingEvent_WhenRepeatSearchRequested_DispatchesEventWithSearchRequested()
+        public async Task DispatchSearchWithTracking_PublishesSearchRequestedBeforeTheRepeatSearch()
         {
-            var id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+            var id = await repeatSearchDispatcher.DispatchSearchWithTracking(BuildValidRepeatSearchRequest());
+
+            Received.InOrder(() =>
+            {
+                searchTrackingServiceBusClient.PublishSearchTrackingEvent(
+                    Arg.Is<SearchRequestedEvent>(e => e.SearchIdentifier == new Guid(id)), SearchTrackingEventType.SearchRequested);
+                repeatSearchServiceBusClient.PublishToRepeatSearchRequestsTopic(
+                    Arg.Is<IdentifiedRepeatSearchRequest>(r => r.RepeatSearchId == id));
+            });
+        }
+
+        [Test]
+        public async Task DispatchSearchWithTracking_WhenQueueingFails_ThrowsAfterPublishingSearchRequested()
+        {
+            var queueingException = new Exception("repeat search requests topic is down");
+            repeatSearchServiceBusClient.PublishToRepeatSearchRequestsTopic(Arg.Any<IdentifiedRepeatSearchRequest>())
+                .Returns(Task.FromException(queueingException));
+
+            var act = () => repeatSearchDispatcher.DispatchSearchWithTracking(BuildValidRepeatSearchRequest());
+
+            (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(queueingException);
+            await searchTrackingServiceBusClient.Received(1)
+                .PublishSearchTrackingEvent(Arg.Any<SearchRequestedEvent>(), SearchTrackingEventType.SearchRequested);
+        }
+
+        [Test]
+        public async Task DispatchSearchWithTracking_PublishesSearchRequestedEventForTheRequest()
+        {
             var originalSearchId = "11111111-2222-3333-4444-555555555555";
 
             var searchRequest = new SearchRequestBuilder()
@@ -97,16 +139,15 @@ namespace Atlas.RepeatSearch.Test.Services.Search
             };
 
             SearchRequestedEvent actualSearchRequestedEvent = null;
-
-            var expectedSearchRequestedEvent = SearchRequestedEventBuilder.New.Build();
-            expectedSearchRequestedEvent.RequestJson = JsonConvert.SerializeObject(repeatSearchRequest);
-
             await searchTrackingServiceBusClient.PublishSearchTrackingEvent(
                 Arg.Do<SearchRequestedEvent>(x => actualSearchRequestedEvent = x),
                 Arg.Is(SearchTrackingEventType.SearchRequested));
 
-            await repeatSearchDispatcher.DispatchSearchTrackingEvent(repeatSearchRequest, id);
+            var id = await repeatSearchDispatcher.DispatchSearchWithTracking(repeatSearchRequest);
 
+            var expectedSearchRequestedEvent = SearchRequestedEventBuilder.New.Build();
+            expectedSearchRequestedEvent.SearchIdentifier = new Guid(id);
+            expectedSearchRequestedEvent.RequestJson = JsonConvert.SerializeObject(repeatSearchRequest);
             actualSearchRequestedEvent.Should().BeEquivalentTo(expectedSearchRequestedEvent, options =>
             {
                 options.Using<DateTime>(ctx => ctx.Subject.Should().BeCloseTo(ctx.Expectation, 1.Seconds())).WhenTypeIs<DateTime>();
@@ -115,10 +156,9 @@ namespace Atlas.RepeatSearch.Test.Services.Search
         }
 
         [Test]
-        public async Task DispatchSearchTrackingEvent_WhenRepeatSearchRequested_SendsSearchRequestedEventToApplicationInsights()
+        public async Task DispatchSearchWithTracking_WhenRepeatSearchRequested_SendsSearchRequestedEventToApplicationInsights()
         {
-            var id = fixture.Create<Guid>().ToString();
-            var repeatSearchRequest = BuildRepeatSearchRequest();
+            var repeatSearchRequest = BuildValidRepeatSearchRequest();
 
             Dictionary<string, string> sentProperties = null;
             logger.When(l => l.SendEvent(
@@ -128,7 +168,7 @@ namespace Atlas.RepeatSearch.Test.Services.Search
                     Arg.Any<Dictionary<string, double>>()))
                 .Do(call => sentProperties = call.ArgAt<Dictionary<string, string>>(2));
 
-            await repeatSearchDispatcher.DispatchSearchTrackingEvent(repeatSearchRequest, id);
+            var id = await repeatSearchDispatcher.DispatchSearchWithTracking(repeatSearchRequest);
 
             var sentCutOffDate = sentProperties.Should().Contain(nameof(SearchRequestedEvent.SearchIdentifier), id)
                 .And.Contain(nameof(SearchRequestedEvent.IsRepeatSearch), "true")
@@ -139,13 +179,13 @@ namespace Atlas.RepeatSearch.Test.Services.Search
         }
 
         [Test]
-        public async Task DispatchSearchTrackingEvent_WhenServiceBusPublishFails_StillSendsEventToApplicationInsights()
+        public async Task DispatchSearchWithTracking_WhenSearchRequestedPublishFails_StillSendsEventToApplicationInsightsAndQueuesNothing()
         {
             searchTrackingServiceBusClient
                 .PublishSearchTrackingEvent(Arg.Any<SearchRequestedEvent>(), Arg.Any<SearchTrackingEventType>())
                 .ThrowsAsync(fixture.Create<Exception>());
 
-            var act = () => repeatSearchDispatcher.DispatchSearchTrackingEvent(BuildRepeatSearchRequest(), fixture.Create<Guid>().ToString());
+            var act = () => repeatSearchDispatcher.DispatchSearchWithTracking(BuildValidRepeatSearchRequest());
 
             await act.Should().ThrowAsync<Exception>();
             logger.Received(1).SendEvent(
@@ -153,15 +193,21 @@ namespace Atlas.RepeatSearch.Test.Services.Search
                 LogLevel.Info,
                 Arg.Any<Dictionary<string, string>>(),
                 Arg.Any<Dictionary<string, double>>());
+            await repeatSearchServiceBusClient.DidNotReceiveWithAnyArgs().PublishToRepeatSearchRequestsTopic(default);
         }
 
-        private RepeatSearchRequest BuildRepeatSearchRequest() =>
+        private Task<string> Dispatch(RepeatSearchRequest repeatSearchRequest, bool withTracking) =>
+            withTracking
+                ? repeatSearchDispatcher.DispatchSearchWithTracking(repeatSearchRequest)
+                : repeatSearchDispatcher.DispatchSearch(repeatSearchRequest);
+
+        private static RepeatSearchRequest BuildValidRepeatSearchRequest() =>
             new()
             {
-                OriginalSearchId = fixture.Create<Guid>().ToString(),
-                SearchCutoffDate = fixture.Create<DateTimeOffset>(),
+                OriginalSearchId = "11111111-2222-3333-4444-555555555555",
+                SearchCutoffDate = new DateTime(2024, 5, 11, 14, 30, 45, 0, 0, DateTimeKind.Utc),
                 SearchRequest = new SearchRequestBuilder()
-                    .WithSearchHla(new PhenotypeInfo<string>(fixture.Create<string>()))
+                    .WithSearchHla(new PhenotypeInfo<string>("hla-type"))
                     .WithTotalMismatchCount(0)
                     .Build()
             };
