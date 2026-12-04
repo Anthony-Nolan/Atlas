@@ -1,4 +1,8 @@
+using Atlas.Client.Models.Search.Results.Matching;
+using Atlas.Client.Models.Search.Requests;
+using AutoFixture;
 using AwesomeAssertions;
+using Newtonsoft.Json;
 using NSubstitute;
 using NUnit.Framework;
 using TrackedSearchRequest = Atlas.SearchTracking.Data.Models.SearchRequest;
@@ -8,8 +12,6 @@ namespace Atlas.Utilities.RerunFailedSearches.Test;
 [TestFixture]
 public class RerunFailedSearchesRunnerTests
 {
-    private const string RepeatRequestJson = "{\"repeat\":true}";
-
     private IFailedSearchNotificationReader notificationReader;
     private IFailedSearchTrackingReader trackingReader;
     private IFailedSearchResubmitter resubmitter;
@@ -19,13 +21,25 @@ public class RerunFailedSearchesRunnerTests
     private StringWriter output;
     private RerunFailedSearchesRunner runner;
 
-    private readonly Guid repeatSearchId = Guid.NewGuid();
-    private readonly Guid originalSearchId = Guid.NewGuid();
-    private readonly RerunInputs inputs = new() { FromDateUtc = DateTimeOffset.UtcNow.AddDays(-1), ForcedParallelMatchPredictionInRequest = false };
+    private Fixture fixture;
+    private Guid repeatSearchId;
+    private Guid originalSearchId;
+    private string repeatRequestJson;
+    private RerunInputs inputs;
 
     [SetUp]
     public void SetUp()
     {
+        fixture = new Fixture();
+        repeatSearchId = fixture.Create<Guid>();
+        originalSearchId = fixture.Create<Guid>();
+        repeatRequestJson = JsonConvert.SerializeObject(fixture.Create<RepeatSearchRequest>());
+        inputs = new RerunInputs
+        {
+            FromDateUtc = fixture.Create<DateTimeOffset>(),
+            ForcedParallelMatchPredictionInRequest = fixture.Create<bool>()
+        };
+
         notificationReader = Substitute.For<IFailedSearchNotificationReader>();
         trackingReader = Substitute.For<IFailedSearchTrackingReader>();
         resubmitter = Substitute.For<IFailedSearchResubmitter>();
@@ -37,7 +51,7 @@ public class RerunFailedSearchesRunnerTests
         notificationReader.GetFailedSince(settings.SearchResultsTopic, Arg.Any<string>(), Arg.Any<DateTimeOffset>())
             .Returns(Array.Empty<FailedNotification>());
         notificationReader.GetFailedSince(settings.RepeatSearchResultsTopic, Arg.Any<string>(), Arg.Any<DateTimeOffset>())
-            .Returns(new[] { new FailedNotification(originalSearchId.ToString(), repeatSearchId.ToString(), DateTimeOffset.UtcNow) });
+            .Returns(new[] { new FailedNotification(originalSearchId.ToString(), repeatSearchId.ToString(), fixture.Create<DateTimeOffset>()) });
         trackingReader.GetRepeatSearches(Arg.Any<IReadOnlyCollection<RepeatSearchIdentifiers>>(), Arg.Any<bool>())
             .Returns(new List<TrackedSearchRequest>
             {
@@ -46,7 +60,7 @@ public class RerunFailedSearchesRunnerTests
                     SearchIdentifier = repeatSearchId,
                     OriginalSearchIdentifier = originalSearchId,
                     IsRepeatSearch = true,
-                    RequestJson = RepeatRequestJson
+                    RequestJson = repeatRequestJson
                 }
             });
         matchingNotificationReader
@@ -68,7 +82,7 @@ public class RerunFailedSearchesRunnerTests
         await runner.Run(inputs);
 
         await resubmitter.Received(1).ResubmitRepeatSearch(
-            repeatSearchId.ToString(), originalSearchId.ToString(), RepeatRequestJson, inputs.ForcedParallelMatchPredictionInRequest);
+            repeatSearchId.ToString(), originalSearchId.ToString(), repeatRequestJson, inputs.ForcedParallelMatchPredictionInRequest);
         await resubmitter.DidNotReceiveWithAnyArgs().ResendRepeatSearchMatchingResultsNotification(default!, default);
         await matchingNotificationReader.DidNotReceiveWithAnyArgs().GetSuccessfulRepeatSearchNotifications(default!, default!, default!);
         output.ToString().Should().Contain($"re-submitting repeat {repeatSearchId}").And.Contain("request sent again");
@@ -79,7 +93,10 @@ public class RerunFailedSearchesRunnerTests
     {
         GivenRecordedRepeatSearchIds(repeatSearchId.ToString());
         var notification = new MatchingResultsNotificationMessage(
-            repeatSearchId.ToString(), "{}", new Dictionary<string, object>(), DateTimeOffset.UtcNow.AddHours(-1));
+            repeatSearchId.ToString(),
+            JsonConvert.SerializeObject(fixture.Create<MatchingResultsNotification>()),
+            new Dictionary<string, object> { { "RepeatSearchRequestId", repeatSearchId.ToString() }, { "WasSuccessful", true } },
+            fixture.Create<DateTimeOffset>());
         matchingNotificationReader
             .GetSuccessfulRepeatSearchNotifications(
                 settings.RepeatSearchMatchingResultsTopic,

@@ -87,7 +87,8 @@ namespace Atlas.Utilities.RerunFailedSearches
             await sender.SendMessageAsync(message);
         }
 
-        public async Task ResendRepeatSearchMatchingResultsNotification(MatchingResultsNotificationMessage notification, bool forcedParallelMatchPrediction)
+        public async Task ResendRepeatSearchMatchingResultsNotification(
+            MatchingResultsNotificationMessage notification, bool forcedParallelMatchPrediction)
         {
             var body = WithParallelMatchPrediction(notification.Body, forcedParallelMatchPrediction);
             var message = new ServiceBusMessage(BinaryData.FromString(body));
@@ -104,8 +105,8 @@ namespace Atlas.Utilities.RerunFailedSearches
         /// Match prediction chooses its path from <c>SearchRequest.ParallelMatchPrediction</c> in the matching results notification,
         /// so the forced value is written there. Only that value changes: the rest of the body stays as the repeat search sent it.
         /// <c>UsePrecomputedGenotypeSets</c> is not cleared, unlike in a resent request: match prediction reads it from the
-        /// matching results file, which was written when the matching ran. Clearing it in the notification would not change what
-        /// match prediction does; it would only make the search tracking record the wrong method.
+        /// matching results file, which was written when the matching ran, so a value in the notification does not change what
+        /// match prediction does.
         /// </summary>
         public static string WithParallelMatchPrediction(string notificationJson, bool forcedParallelMatchPrediction)
         {

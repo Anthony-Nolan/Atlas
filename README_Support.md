@@ -725,17 +725,21 @@ again, on the results that its matching already uploaded.
 - A history row: it does not send the request. It finds the matching results notification of the repeat search in the
   `audit` subscription of `repeat-search-matching-results-ready` and sends a copy to the topic, with
   `SearchRequest.ParallelMatchPrediction` set to the `--forced-parallel` value. It prints "... matching results
-  notification ... sent again ...". Match prediction runs again with the first results, and the consumer gets the
-  results after the earlier failure notification.
+  notification ... sent again ...". Match prediction runs again on the results that the matching of the repeat search
+  uploaded, and the consumer gets the results after the earlier failure notification.
 - A history row, but the notification is no longer in `audit`: it sends nothing, and prints "SKIPPED repeat ...". This
-  repeat search cannot be rerun.
+  repeat search cannot be rerun automatically. Tell the consumer that the repeat search failed and will not send results.
+  To get a complete list of donors, the consumer must start a new search, not a new repeat search: a repeat search
+  returns only the changes since the stored set, and the stored set already has the changes of the failed repeat search.
+  So a new repeat search would not list the donors that the failed repeat search removed.
 
 At the end it prints how many repeat searches had their request sent again, their notification sent again, or were
 skipped.
 
-The manual steps below do the same as the utility for one repeat search. Use them when you cannot run the utility. The
-`audit` subscription keeps messages for a limited time only, so if the utility skipped the repeat search, these steps
-will not find the notification either:
+The manual steps below do the same as the utility for one repeat search, with one difference: a copy that is sent
+unchanged keeps the `SearchRequest.ParallelMatchPrediction` value of the first run, and match prediction chooses its path
+from this value. Use the steps when you cannot run the utility. The `audit` subscription keeps messages for a limited time
+only, so if the utility skipped the repeat search, these steps will not find the notification either:
 1. Check that the repeat search has a history row:
    ```sql
    SELECT * FROM [RepeatSearch].[RepeatSearchHistoryRecords] WHERE RepeatSearchRequestId = '<repeat search id>';

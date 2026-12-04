@@ -62,8 +62,9 @@ public class MatchingResultsNotificationReader : IMatchingResultsNotificationRea
                 continue;
             }
 
-            // Messages are peeked in the order they were sent, so the first one kept is the first results of the repeat search:
-            // the results its stored result set change was made from.
+            // Messages are peeked in the order they were sent, so the first one kept is the first notification of the repeat search.
+            // Each delivery of a repeat search uploads its results to the same file, so a copy of any of its notifications makes
+            // match prediction read the last upload.
             found[repeatSearchId] = new MatchingResultsNotificationMessage(
                 repeatSearchId,
                 message.Body.ToString(),

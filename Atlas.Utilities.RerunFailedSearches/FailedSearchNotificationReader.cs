@@ -32,7 +32,7 @@ namespace Atlas.Utilities.RerunFailedSearches
 
             var failed = new List<FailedNotification>();
 
-            // Enqueue time is only available on the raw received message, so we read it here rather than via the shared peeker.
+            // The enqueue time is only on the peeked message, not on the deserialized notification.
             await foreach (var message in ServiceBusPeeking.PeekAll(receiver))
             {
                 // Spec: only messages enqueued strictly after the input date.
