@@ -183,6 +183,8 @@ Slightly more human-readable documentation of the rules is as follows:
   - If the installation sets a retention (`RepeatSearch:ResultsRetentionDays`, off by default), the stored results of a search that is not stored or
     repeated for that number of days are deleted. After that, a repeat search of it fails at once, with no wait, with the validation error
     "Can not run a repeat search for search request with Id: {id}, as the stored results of the original search have expired."
+    A search whose results were never fully stored, because each store failed, also gets this error when the retention period ends.
+    Before that, a repeat search of it waits, and then fails with "there is no record of the original search".
     To get results for this search again, run a new search.
 - `SearchCutoffDate` must be provided
 
