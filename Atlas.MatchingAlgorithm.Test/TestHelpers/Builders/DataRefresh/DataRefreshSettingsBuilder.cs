@@ -13,5 +13,6 @@ internal static class DataRefreshSettingsBuilder
         .With(s => s.DataRefreshDonorUpdatesShouldBeFullyTransactional, false)
         .With(s => s.LeaseDurationMinutes, 30)
         .With(s => s.LeaseRenewalIntervalSeconds, 60)
-        .With(s => s.WatchdogGraceDurationMinutes, 60);
+        .With(s => s.WatchdogGraceDurationMinutes, 60)
+        .With(s => s.WatchdogLeaseExpiryMarginMinutes, 5);
 }

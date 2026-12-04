@@ -71,23 +71,37 @@ namespace Atlas.MatchingAlgorithm.Settings
         public int LeaseRenewalIntervalSeconds { get; set; } = 60;
 
         /// <summary>
-        /// How long a refresh record must have shown no sign of life before the watchdog re-requests it. Must be longer
-        /// than <see cref="LeaseDurationMinutes"/>; see DataRefreshWatchdog for the exact rule.
+        /// How long a refresh record that holds no lease must have shown no sign of life before the watchdog re-requests
+        /// it. Must be longer than <see cref="LeaseDurationMinutes"/>; see DataRefreshWatchdog for the exact rule.
         /// </summary>
         /// <remarks>
-        /// A margin on top of the lease rather than the thing that detects the stall, which an expired lease has
-        /// already done. It covers what the lease cannot: the expiry is stamped by the clock of the host that ran the
-        /// refresh and read here by another, so a shorter grace would let skew between the two decide whether a live
-        /// run is re-requested. It also leaves a new record time for its request message to arrive.
+        /// A record without a lease is either waiting for its request message (a new record, or one whose run failed and
+        /// released its lease while Service Bus delivers the request again), or its request message was lost. Only time
+        /// tells the two apart, so this is long enough for a request message to arrive.
+        ///
+        /// A record with a lease uses <see cref="WatchdogLeaseExpiryMarginMinutes"/> instead.
         ///
         /// Defaulted here rather than relying on configuration, for the reason given on <see cref="LeaseDurationMinutes"/>.
         /// </remarks>
         public int WatchdogGraceDurationMinutes { get; set; } = 60;
 
         /// <summary>
-        /// A crontab determining how often the watchdog sweeps for stalled refresh records. Recovering a leased record
-        /// therefore takes up to <see cref="LeaseDurationMinutes"/> - the lease has to lapse before the grace period
-        /// starts counting - plus <see cref="WatchdogGraceDurationMinutes"/>, plus one sweep interval.
+        /// How long after the end of its lease a refresh record that still holds a lease counts as stalled, so that the
+        /// watchdog re-requests it. Must be positive.
+        /// </summary>
+        /// <remarks>
+        /// The lease of a running refresh is renewed every <see cref="LeaseRenewalIntervalSeconds"/>, so an ended lease means
+        /// that the invocation holding it is gone, for example because its process was stopped. This margin only covers the
+        /// difference between the clock of the host that renewed the lease and the clock of the host that runs the watchdog.
+        ///
+        /// Defaulted here rather than relying on configuration, for the reason given on <see cref="LeaseDurationMinutes"/>.
+        /// </remarks>
+        public int WatchdogLeaseExpiryMarginMinutes { get; set; } = 5;
+
+        /// <summary>
+        /// A crontab determining how often the watchdog sweeps for stalled refresh records. Recovering a record whose
+        /// invocation was stopped therefore takes up to <see cref="LeaseDurationMinutes"/> - the lease has to end first -
+        /// plus <see cref="WatchdogLeaseExpiryMarginMinutes"/>, plus one sweep interval.
         /// </summary>
         /// <remarks>
         /// Unlike the other lease and watchdog settings, this one cannot be defaulted here: the Functions host reads it

@@ -28,6 +28,7 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
     {
         private const int LeaseDurationMinutes = 30;
         private const int GraceDurationMinutes = 60;
+        private const int LeaseExpiryMarginMinutes = 5;
         private const int StalledRecordId = 123;
 
         private IDataRefreshHistoryRepository dataRefreshHistoryRepository;
@@ -45,7 +46,7 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
             serviceBusClient = Substitute.For<IDataRefreshServiceBusClient>();
             logger = Substitute.For<IMatchingAlgorithmImportLogger>();
 
-            dataRefreshHistoryRepository.GetStalledRefreshRecordIds(default).ReturnsForAnyArgs(new List<int>());
+            dataRefreshHistoryRepository.GetStalledRefreshRecordIds(default, default).ReturnsForAnyArgs(new List<int>());
             dataRefreshHistoryRepository.GetPausedRefreshRecords().Returns(new List<DataRefreshRecord>());
 
             dataRefreshWatchdog = BuildDataRefreshWatchdog();
@@ -85,11 +86,12 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
         private static IPostprocessComposer<DataRefreshSettings> DefaultSettings() =>
             DataRefreshSettingsBuilder.New
                 .With(s => s.LeaseDurationMinutes, LeaseDurationMinutes)
-                .With(s => s.WatchdogGraceDurationMinutes, GraceDurationMinutes);
+                .With(s => s.WatchdogGraceDurationMinutes, GraceDurationMinutes)
+                .With(s => s.WatchdogLeaseExpiryMarginMinutes, LeaseExpiryMarginMinutes);
 
         private void GivenStalledRecords(params int[] recordIds)
         {
-            dataRefreshHistoryRepository.GetStalledRefreshRecordIds(default).ReturnsForAnyArgs(recordIds);
+            dataRefreshHistoryRepository.GetStalledRefreshRecordIds(default, default).ReturnsForAnyArgs(recordIds);
         }
 
         private void ReceivedRecoveryEventFor(int recordId)
@@ -231,27 +233,53 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
         }
 
         [Test]
-        public async Task RecoverStalledRefreshes_LooksBackByTheConfiguredGracePeriod()
+        public async Task RecoverStalledRefreshes_LooksBackByTheConfiguredGracePeriodForIdleRecords()
         {
             var expectedCutoff = DateTime.UtcNow.AddMinutes(-GraceDurationMinutes);
 
             await dataRefreshWatchdog.RecoverStalledRefreshes();
 
             await dataRefreshHistoryRepository.Received(1).GetStalledRefreshRecordIds(
+                Arg.Any<DateTime>(),
                 Arg.Is<DateTime>(cutoff => cutoff > expectedCutoff.AddSeconds(-30) && cutoff < expectedCutoff.AddSeconds(30)));
+        }
+
+        [Test]
+        public async Task RecoverStalledRefreshes_LooksBackByTheConfiguredMarginForEndedLeases()
+        {
+            // Not by the grace period: a record whose invocation was stopped is re-requested a few minutes after its lease
+            // ended, not an hour after.
+            var expectedCutoff = DateTime.UtcNow.AddMinutes(-LeaseExpiryMarginMinutes);
+
+            await dataRefreshWatchdog.RecoverStalledRefreshes();
+
+            await dataRefreshHistoryRepository.Received(1).GetStalledRefreshRecordIds(
+                Arg.Is<DateTime>(cutoff => cutoff > expectedCutoff.AddSeconds(-30) && cutoff < expectedCutoff.AddSeconds(30)),
+                Arg.Any<DateTime>());
+        }
+
+        [TestCase(0)]
+        [TestCase(-1)]
+        public async Task RecoverStalledRefreshes_WhenTheLeaseExpiryMarginIsNotPositive_ThrowsWithoutQuerying(int marginMinutes)
+        {
+            var settings = DefaultSettings().With(s => s.WatchdogLeaseExpiryMarginMinutes, marginMinutes).Build();
+
+            await BuildDataRefreshWatchdog(settings).Invoking(w => w.RecoverStalledRefreshes())
+                .Should().ThrowAsync<InvalidDataRefreshConfigurationException>();
+
+            await dataRefreshHistoryRepository.DidNotReceiveWithAnyArgs().GetStalledRefreshRecordIds(default, default);
         }
 
         [Test]
         public async Task RecoverStalledRefreshes_WhenGraceIsShorterThanTheLease_ThrowsWithoutQuerying()
         {
-            // A grace within the lease would let clock skew between the refreshing host and this one decide whether a
-            // live run is re-requested.
+            // A grace within the lease would let a record whose request message is still on its way be re-requested.
             var settings = DefaultSettings().With(s => s.WatchdogGraceDurationMinutes, LeaseDurationMinutes - 1).Build();
 
             await BuildDataRefreshWatchdog(settings).Invoking(w => w.RecoverStalledRefreshes())
                 .Should().ThrowAsync<InvalidDataRefreshConfigurationException>();
 
-            await dataRefreshHistoryRepository.DidNotReceiveWithAnyArgs().GetStalledRefreshRecordIds(default);
+            await dataRefreshHistoryRepository.DidNotReceiveWithAnyArgs().GetStalledRefreshRecordIds(default, default);
         }
 
         [Test]

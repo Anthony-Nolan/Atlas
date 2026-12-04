@@ -39,12 +39,24 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         /// by the caller so that the entry telemetry it logs and the LeaseOwner column hold the same value, which is what
         /// lets a query over the two establish whether invocations actually overlapped. Generated here if not supplied.
         /// </param>
-        Task OrchestrateDataRefresh(int dataRefreshRecordId, Guid? invocationId = null);
+        /// <param name="shutdownToken">
+        /// Signalled when the Functions host is about to stop this invocation, for example on a restart of the app. The
+        /// run then stops, and the lease is shortened at once and released when the run has stopped, so that the next
+        /// delivery of the request can continue the record within minutes. The method then throws, so that the request is
+        /// delivered again.
+        /// </param>
+        Task OrchestrateDataRefresh(int dataRefreshRecordId, Guid? invocationId = null, CancellationToken shutdownToken = default);
     }
 
     internal class DataRefreshOrchestrator : IDataRefreshOrchestrator
     {
         private const string LoggingPrefix = "DATA REFRESH:";
+
+        /// <summary>
+        /// Added to the end of a short lease, before an invocation that waited for it claims the record again, so that a small
+        /// difference between the clocks of two hosts cannot make the claim fail.
+        /// </summary>
+        private static readonly TimeSpan ShortLeaseClaimMargin = TimeSpan.FromSeconds(5);
 
         private readonly IMatchingAlgorithmImportLogger logger;
         private readonly DataRefreshSettings dataRefreshSettings;
@@ -87,19 +99,22 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             this.serviceScopeFactory = serviceScopeFactory;
         }
 
-        public async Task OrchestrateDataRefresh(int dataRefreshRecordId, Guid? invocationId)
+        public async Task OrchestrateDataRefresh(int dataRefreshRecordId, Guid? invocationId, CancellationToken shutdownToken)
         {
-            var (leaseDuration, renewalInterval) = ValidatedLeaseTimings();
+            var timings = ValidatedLeaseTimings();
             var leaseOwner = invocationId ?? Guid.NewGuid();
 
-            if (!await dataRefreshHistoryRepository.TryClaimRefreshLease(dataRefreshRecordId, leaseOwner, DateTime.UtcNow, leaseDuration))
+            if (!await TryClaimLease(dataRefreshRecordId, leaseOwner, timings, shutdownToken))
             {
                 await LogRefusedClaim(dataRefreshRecordId, leaseOwner);
                 return;
             }
 
-            using var cancellationTokenSource = new CancellationTokenSource();
-            var heartbeat = MaintainLease(dataRefreshRecordId, leaseOwner, leaseDuration, renewalInterval, cancellationTokenSource);
+            // Two sources, because stopping the run and stopping the heartbeat are different things. On a host shutdown the
+            // run stops, but the heartbeat keeps the (shortened) lease until the run has really stopped.
+            using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
+            using var heartbeatStop = new CancellationTokenSource();
+            var heartbeat = MaintainLease(dataRefreshRecordId, leaseOwner, timings, runCancellation, heartbeatStop.Token, shutdownToken);
 
             DonorGenotypePrecomputationFailureReport pauseReport = null;
             try
@@ -109,14 +124,14 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
                 await dataRefreshNotificationSender.SendInProgressNotification(
                     dataRefreshRecordId, 1 + incompleteJob.RefreshAttemptedCount);
 
-                pauseReport = await ContinueRefreshJob(incompleteJob, cancellationTokenSource.Token);
+                pauseReport = await ContinueRefreshJob(incompleteJob, runCancellation.Token, shutdownToken);
             }
             finally
             {
                 // Order matters: the heartbeat must be stopped and awaited before the lease is released. Releasing while
                 // a renewal is still in flight would let that renewal land afterwards and resurrect a lease that nothing
                 // is holding, blocking the next run until it expired.
-                await cancellationTokenSource.CancelAsync();
+                await heartbeatStop.CancelAsync();
                 await ObserveHeartbeat(heartbeat, dataRefreshRecordId);
 
                 if (pauseReport != null)
@@ -136,7 +151,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         /// lease is the minimum that makes the lease meaningfully more robust than the message lock it replaces; the
         /// default settings allow thirty.
         /// </summary>
-        private (TimeSpan LeaseDuration, TimeSpan RenewalInterval) ValidatedLeaseTimings()
+        private LeaseTimings ValidatedLeaseTimings()
         {
             var leaseDuration = TimeSpan.FromMinutes(dataRefreshSettings.LeaseDurationMinutes);
             var renewalInterval = TimeSpan.FromSeconds(dataRefreshSettings.LeaseRenewalIntervalSeconds);
@@ -150,7 +165,102 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
                     "two renewal intervals.");
             }
 
-            return (leaseDuration, renewalInterval);
+            return new LeaseTimings(leaseDuration, renewalInterval);
+        }
+
+        /// <param name="LeaseDuration">How long the lease lasts after each renewal, while the run goes on normally.</param>
+        /// <param name="RenewalInterval">How often the heartbeat renews the lease.</param>
+        private readonly record struct LeaseTimings(TimeSpan LeaseDuration, TimeSpan RenewalInterval)
+        {
+            /// <summary>
+            /// The lease that an invocation keeps once the Functions host has started to shut down: two renewal intervals, so
+            /// that one late renewal does not lose it while the run is still stopping. It is much shorter than
+            /// <see cref="LeaseDuration"/>, so that the next invocation does not wait long if this process is stopped before it
+            /// releases the lease. The validation of the timings makes sure that it is never longer than the normal lease.
+            /// </summary>
+            public TimeSpan ShortLeaseDuration => RenewalInterval + RenewalInterval;
+        }
+
+        /// <summary>
+        /// Claims the lease. When another invocation holds a short lease (see <see cref="LeaseTimings.ShortLeaseDuration"/>),
+        /// waits until it ends, and tries once more.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// When the Functions host stops, Service Bus delivers the request again within seconds of the restart. The stopped
+        /// invocation may not have released its lease yet, or at all, if its process was stopped first. Without the wait, the
+        /// claim would be refused, the request completed, and only the watchdog could continue the record.
+        /// </para>
+        ///
+        /// <para>
+        /// An invocation that runs normally renews its lease to <see cref="LeaseTimings.LeaseDuration"/> every
+        /// <see cref="LeaseTimings.RenewalInterval"/>, so its lease ends much later than a short one. A duplicate delivery
+        /// while such a lease is held is refused at once, as before. One more try only, so that two invocations never wait
+        /// for each other in a loop: if the short lease is still held then, its invocation is still running.
+        /// </para>
+        /// </remarks>
+        private async Task<bool> TryClaimLease(int recordId, Guid leaseOwner, LeaseTimings timings, CancellationToken shutdownToken)
+        {
+            if (await dataRefreshHistoryRepository.TryClaimRefreshLease(recordId, leaseOwner, DateTime.UtcNow, timings.LeaseDuration))
+            {
+                return true;
+            }
+
+            var shortLease = await FindShortLeaseOfAnotherInvocation(recordId, leaseOwner, timings);
+            if (shortLease == null)
+            {
+                return false;
+            }
+
+            var (holder, expiresUtc) = shortLease.Value;
+            var wait = expiresUtc - DateTime.UtcNow + ShortLeaseClaimMargin;
+            if (wait < TimeSpan.Zero)
+            {
+                wait = TimeSpan.Zero;
+            }
+
+            logger.SendTrace(
+                $"{LoggingPrefix} Invocation {leaseOwner} found record {recordId} held by invocation {holder} with a short lease, " +
+                $"until {expiresUtc:u}: that invocation's host is shutting down. Will try to claim the record again in " +
+                $"{wait.TotalSeconds:F0}s.", LogLevel.Warn);
+
+            await Task.Delay(wait, shutdownToken);
+
+            return await dataRefreshHistoryRepository.TryClaimRefreshLease(recordId, leaseOwner, DateTime.UtcNow, timings.LeaseDuration);
+        }
+
+        /// <returns>
+        /// The holder and the end of the lease, when the record is open, not paused, and held by another invocation with a
+        /// lease that ends within <see cref="LeaseTimings.ShortLeaseDuration"/>. Otherwise null, also when the record cannot be
+        /// read.
+        /// </returns>
+        private async Task<(Guid Holder, DateTime ExpiresUtc)?> FindShortLeaseOfAnotherInvocation(
+            int recordId,
+            Guid leaseOwner,
+            LeaseTimings timings)
+        {
+            try
+            {
+                var record = await dataRefreshHistoryRepository.FindRecord(recordId);
+                if (record == null
+                    || record.RefreshEndUtc != null
+                    || record.AwaitingManualDecisionSinceUtc != null
+                    || record.LeaseOwner == null
+                    || record.LeaseOwner == leaseOwner
+                    || record.LeaseExpiresUtc == null)
+                {
+                    return null;
+                }
+
+                var remaining = record.LeaseExpiresUtc.Value - DateTime.UtcNow;
+                return remaining <= timings.ShortLeaseDuration ? (record.LeaseOwner.Value, record.LeaseExpiresUtc.Value) : null;
+            }
+            catch (Exception e)
+            {
+                logger.SendTrace(
+                    $"{LoggingPrefix} Could not read the lease on record {recordId} after a refused claim. Exception: {e}", LogLevel.Warn);
+                return null;
+            }
         }
 
         private async Task LogRefusedClaim(int dataRefreshRecordId, Guid leaseOwner)
@@ -195,41 +305,73 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         /// Each tick resolves its own DI scope, because the scoped <see cref="IDataRefreshHistoryRepository"/> wraps a
         /// DbContext that is shared by the whole invocation - <see cref="DataRefreshRunner"/> holds the refresh record
         /// change-tracked for the entire run - and a DbContext cannot be used from two threads at once.
+        ///
+        /// When the Functions host starts to shut down, renews at once, and from then on, to the short lease
+        /// (<see cref="LeaseTimings.ShortLeaseDuration"/>). If the process is stopped before the run ends, the lease then ends
+        /// within minutes, and the next delivery of the request waits for it (see <see cref="TryClaimLease"/>). If the run goes
+        /// on for longer than expected, the short lease is still renewed, so no other invocation can claim the record while it
+        /// runs.
         /// </remarks>
+        /// <param name="runCancellation">Cancelled here when the lease is lost, to stop the run.</param>
+        /// <param name="stopToken">Signalled by the caller when the run has ended, to stop the heartbeat.</param>
+        /// <param name="shutdownToken">Signalled when the Functions host is shutting down.</param>
         private async Task MaintainLease(
             int recordId,
             Guid leaseOwner,
-            TimeSpan leaseDuration,
-            TimeSpan renewalInterval,
-            CancellationTokenSource cancellationTokenSource)
+            LeaseTimings timings,
+            CancellationTokenSource runCancellation,
+            CancellationToken stopToken,
+            CancellationToken shutdownToken)
         {
             var lastSuccessfulRenewal = DateTime.UtcNow;
+            var leaseExpiresUtc = lastSuccessfulRenewal + timings.LeaseDuration;
+            var isShuttingDown = false;
 
             while (true)
             {
-                try
+                // Until the shutdown is seen, it also wakes the heartbeat, so that the lease is shortened at once.
+                using (var wake = CancellationTokenSource.CreateLinkedTokenSource(stopToken, isShuttingDown ? CancellationToken.None : shutdownToken))
                 {
-                    await Task.Delay(renewalInterval, cancellationTokenSource.Token);
+                    try
+                    {
+                        await Task.Delay(timings.RenewalInterval, wake.Token);
+                    }
+                    catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
+                    {
+                        // The run has finished, and the caller is about to release the lease.
+                        return;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // The host is shutting down: renew now, to the short lease.
+                    }
                 }
-                catch (OperationCanceledException)
+
+                if (shutdownToken.IsCancellationRequested && !isShuttingDown)
                 {
-                    // The run has finished, and the caller is about to release the lease.
-                    return;
+                    isShuttingDown = true;
+                    logger.SendTrace(
+                        $"{LoggingPrefix} The Functions host is shutting down. Invocation {leaseOwner} stops the run of record {recordId}, " +
+                        $"and shortens its lease to {timings.ShortLeaseDuration.TotalSeconds:F0}s, so that the next delivery of the " +
+                        "request can continue the record soon.", LogLevel.Warn);
                 }
+
+                var duration = isShuttingDown ? timings.ShortLeaseDuration : timings.LeaseDuration;
 
                 try
                 {
                     var now = DateTime.UtcNow;
-                    if (await RenewLease(recordId, leaseOwner, now + leaseDuration))
+                    if (await RenewLease(recordId, leaseOwner, now + duration))
                     {
                         lastSuccessfulRenewal = now;
+                        leaseExpiresUtc = now + duration;
                         continue;
                     }
 
                     logger.SendTrace(
                         $"{LoggingPrefix} Invocation {leaseOwner} no longer holds the lease on record {recordId}; it has been taken over by " +
                         "another invocation. Aborting this run.", LogLevel.Critical);
-                    await cancellationTokenSource.CancelAsync();
+                    await runCancellation.CancelAsync();
                     return;
                 }
                 catch (Exception e)
@@ -244,7 +386,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
                     // though, the lease has expired and another invocation may already have claimed the record, so we
                     // must stop rather than run on as a zombie.
                     var timeSinceLastRenewal = DateTime.UtcNow - lastSuccessfulRenewal;
-                    if (timeSinceLastRenewal < leaseDuration)
+                    if (DateTime.UtcNow < leaseExpiresUtc)
                     {
                         logger.SendTrace(
                             $"{LoggingPrefix} Failed to renew the lease on record {recordId}, last renewed " +
@@ -256,7 +398,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
                         $"{LoggingPrefix} Have been unable to renew the lease on record {recordId} for " +
                         $"{timeSinceLastRenewal.TotalMinutes:F0} minutes, exceeding the lease duration. The lease must be assumed lost. " +
                         $"Aborting this run. Exception: {e}", LogLevel.Critical);
-                    await cancellationTokenSource.CancelAsync();
+                    await runCancellation.CancelAsync();
                     return;
                 }
             }
@@ -385,7 +527,12 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         /// The failures that the refresh paused for, or null when it did not pause. The caller sets the pause, in the update
         /// that releases the lease.
         /// </returns>
-        private async Task<DonorGenotypePrecomputationFailureReport> ContinueRefreshJob(DataRefreshRecord incompleteJob, CancellationToken cancellationToken)
+        /// <param name="cancellationToken">Signalled when the lease is lost, or when the Functions host is shutting down.</param>
+        /// <param name="shutdownToken">Signalled when the Functions host is shutting down.</param>
+        private async Task<DonorGenotypePrecomputationFailureReport> ContinueRefreshJob(
+            DataRefreshRecord incompleteJob,
+            CancellationToken cancellationToken,
+            CancellationToken shutdownToken)
         {
             var dataRefreshRecordId = incompleteJob.Id;
 
@@ -407,6 +554,17 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
                 await ScaleDownDatabaseToDormantLevel(dataRefreshRecordId, previouslyActiveDatabase);
                 await NotifyOfCompletion(dataRefreshRecordId, true);
                 logger.SendTrace("Data Refresh Succeeded.");
+            }
+            catch (Exception e) when (shutdownToken.IsCancellationRequested)
+            {
+                // The run stopped because the host is shutting down - or failed while it did, which can be caused by the
+                // shutdown itself. Either way the record stays open: closing it as failed would throw away the stages
+                // completed so far. The lease is released next, and the exception goes on out of the function, so that
+                // Service Bus delivers the request again, and the next invocation continues from the last completed stage.
+                logger.SendTrace(
+                    $"{LoggingPrefix} Data Refresh stopped: the Functions host is shutting down. Record {dataRefreshRecordId} stays open, " +
+                    $"and continues from its last completed stage when the request is delivered again. Exception: {e}", LogLevel.Warn);
+                throw;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

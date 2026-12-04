@@ -101,21 +101,38 @@ version, and records the snapshot of that last recreation.
 ##### Stale leases, and how they clear themselves
 
 Only one invocation may process a refresh record at a time, enforced by a lease held on the record. A replayed
-message is refused while that lease is held, and completes without running any stage. If the server died, the
-lease was never released, so it remains valid for up to `DataRefresh:LeaseDurationMinutes` (30 by default)
-after the last renewal.
+message is refused while that lease is held, and completes without running any stage.
+
+**When the Functions host stops cleanly** (for example a restart of the app, or a restart because the worker ran out
+of memory), the invocation gets a cancellation. It then:
+
+1. shortens its lease to two renewal intervals (`2 x DataRefresh:LeaseRenewalIntervalSeconds`, 2 minutes by default),
+2. stops the run at the next batch boundary, leaving the record open,
+3. releases the lease, if the run stops before the process does,
+4. fails, so that Service Bus delivers the request again.
+
+The new delivery claims the record and continues from the last completed stage. If the lease is still the short
+lease of the stopped invocation, the new delivery waits until it ends (2 minutes at most) and tries once more. So the
+refresh continues within a few minutes of the restart. The trace "The Functions host is shutting down" shows when this
+happened.
+
+**When the process is killed without warning**, the lease is not shortened or released. It stays valid for up to
+`DataRefresh:LeaseDurationMinutes` (30 by default) after the last renewal.
 
 **This recovers on its own, and normally needs no intervention.** The `RecoverStalledDataRefreshes` timer
-function sweeps for records that are still open, hold no live lease, and have shown no sign of life for
-`DataRefresh:WatchdogGraceDurationMinutes` (60 by default), and publishes a fresh request for each. Whichever
-invocation then claims the record resumes it from its last completed stage. At the default settings a record
-abandoned by a dead worker is picked back up within roughly 90 to 105 minutes of its last lease renewal: the
-30 minute lease expiry, plus the 60 minute grace, plus up to one sweep interval
-(`DataRefresh:WatchdogCronSchedule`, every 15 minutes by default).
+function sweeps for open records that have stalled, and publishes a fresh request for each:
+
+- a record with a lease that ended more than `DataRefresh:WatchdogLeaseExpiryMarginMinutes` (5 by default) ago;
+- a record with no lease that has shown no sign of life for `DataRefresh:WatchdogGraceDurationMinutes` (60 by default).
+
+Whichever invocation then claims the record resumes it from its last completed stage. At the default settings a
+record abandoned by a dead worker is picked back up within roughly 35 to 50 minutes of its last lease renewal: the
+30 minute lease, plus the 5 minute margin, plus up to one sweep interval (`DataRefresh:WatchdogCronSchedule`, every
+15 minutes by default).
 
 It also covers the two cases a redelivery cannot. A replay refused by the lease is *consumed* - completed, not
 dead-lettered - so there may be nothing left to replay; and a request message can be lost before it is ever
-delivered. Neither leaves a live lease behind, so both look the same to the sweep as any other stall.
+delivered. The first leaves a lease that ends, and the second no lease, so the sweep finds both.
 
 Each recovery logs an Application Insights **event** named `Data refresh stall auto-recovered`, carrying the
 record id. Nothing else emits it, so it is worth alerting on: a record recovered repeatedly is failing for some
