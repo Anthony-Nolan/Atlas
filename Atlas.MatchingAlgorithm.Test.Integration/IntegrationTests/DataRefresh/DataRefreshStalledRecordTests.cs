@@ -21,12 +21,18 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
     {
         private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(30);
         private static readonly TimeSpan GraceDuration = TimeSpan.FromMinutes(60);
+        private static readonly TimeSpan LeaseExpiryMargin = TimeSpan.FromMinutes(5);
 
         /// <summary>
         /// Records idle since before this count as stalled. Longer ago than <see cref="LeaseDuration"/>, as the
         /// watchdog requires, so the two windows can be told apart.
         /// </summary>
         private static DateTime GraceCutoff => DateTime.UtcNow - GraceDuration;
+
+        /// <summary>
+        /// Records whose lease ended before this count as stalled.
+        /// </summary>
+        private static DateTime LeaseExpiryCutoff => DateTime.UtcNow - LeaseExpiryMargin;
 
         private ITestDataRefreshHistoryRepository dataRefreshHistoryRepository;
 
@@ -51,32 +57,46 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
             var recordId = await AnOpenRecordLastActive(TimeSpan.FromHours(3));
             await dataRefreshHistoryRepository.TryClaimRefreshLease(recordId, Guid.NewGuid(), DateTime.UtcNow, LeaseDuration);
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().NotContain(recordId);
         }
 
         [Test]
-        public async Task GetStalledRefreshRecordIds_WhenLeaseExpiredWithinTheGracePeriod_DoesNotReturnRecord()
+        public async Task GetStalledRefreshRecordIds_WhenLeaseEndedWithinTheMargin_DoesNotReturnRecord()
         {
-            // Claimed 35 minutes ago under a 30 minute lease, so it lapsed 5 minutes ago - still inside the grace.
+            // Claimed 32 minutes ago under a 30 minute lease, so it ended 2 minutes ago - still inside the margin.
             var recordId = await AnOpenRecordLastActive(TimeSpan.FromHours(3));
             await dataRefreshHistoryRepository.TryClaimRefreshLease(
-                recordId, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-35), LeaseDuration);
+                recordId, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-32), LeaseDuration);
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().NotContain(recordId);
         }
 
         [Test]
-        public async Task GetStalledRefreshRecordIds_WhenLeaseExpiredBeforeTheGracePeriod_ReturnsRecord()
+        public async Task GetStalledRefreshRecordIds_WhenLeaseEndedBeforeTheMargin_ReturnsRecord()
         {
             var recordId = await AnOpenRecordLastActive(TimeSpan.FromHours(3));
             await dataRefreshHistoryRepository.TryClaimRefreshLease(
                 recordId, Guid.NewGuid(), DateTime.UtcNow.AddHours(-3), LeaseDuration);
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
+
+            stalled.Should().Contain(recordId);
+        }
+
+        [Test]
+        public async Task GetStalledRefreshRecordIds_WhenLeaseEndedBeforeTheMarginButTheRecordWasContinuedWithinTheGracePeriod_ReturnsRecord()
+        {
+            // An attempt that started 40 minutes ago, and whose process was stopped before it released its lease: the lease
+            // ended 10 minutes ago. The grace period is for records without a lease, so it does not delay this one.
+            var recordId = await AnOpenRecordLastActive(TimeSpan.FromMinutes(40));
+            await dataRefreshHistoryRepository.TryClaimRefreshLease(
+                recordId, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-40), LeaseDuration);
+
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().Contain(recordId);
         }
@@ -90,7 +110,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
             await dataRefreshHistoryRepository.TryClaimRefreshLease(recordId, owner, DateTime.UtcNow.AddHours(-3), LeaseDuration);
             await dataRefreshHistoryRepository.ReleaseRefreshLease(recordId, owner);
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().Contain(recordId);
         }
@@ -102,7 +122,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
             // being recorded - a host killed between claiming and its first renewal write.
             var recordId = await AnOpenRecordLastActive(TimeSpan.FromHours(3));
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().Contain(recordId);
         }
@@ -115,7 +135,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
             // RefreshRequestedUtc can age it, which makes this the test that holds that fall back in place.
             var recordId = await ARecordRequestedButNeverRun(TimeSpan.FromHours(3));
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().Contain(recordId);
         }
@@ -131,7 +151,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
                 .With(r => r.LeaseOwner, Guid.NewGuid())
                 .Build());
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().NotContain(recordId);
         }
@@ -143,7 +163,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
             // re-request this one, and make an auto-recovery indistinguishable from an ordinary request.
             var recordId = await ARecordRequestedButNeverRun(TimeSpan.FromSeconds(1));
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().NotContain(recordId);
         }
@@ -158,7 +178,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
                 .With(r => r.RefreshLastContinuedUtc, DateTime.UtcNow.AddMinutes(-1))
                 .Build());
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().NotContain(recordId);
         }
@@ -176,7 +196,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
                 .SuccessfullyCompleted()
                 .Build());
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().NotContain(recordId);
         }
@@ -192,7 +212,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
                 .PausedForManualDecision()
                 .Build());
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().NotContain(recordId);
         }
@@ -209,7 +229,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.DataRefresh
                 .WithPendingManualDecision(decision)
                 .Build());
 
-            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(GraceCutoff);
+            var stalled = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(LeaseExpiryCutoff, GraceCutoff);
 
             stalled.Should().Contain(recordId);
         }

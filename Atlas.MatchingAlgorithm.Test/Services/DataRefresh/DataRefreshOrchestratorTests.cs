@@ -7,6 +7,7 @@ using Atlas.Common.Utils.Http;
 using Atlas.MatchingAlgorithm.ApplicationInsights.ContextAwareLogging;
 using Atlas.MatchingAlgorithm.Data.Persistent.Models;
 using Atlas.MatchingAlgorithm.Data.Persistent.Repositories;
+using Atlas.MatchingAlgorithm.Exceptions;
 using Atlas.MatchingAlgorithm.Models.AzureManagement;
 using Atlas.MatchingAlgorithm.Models.DataRefresh;
 using Atlas.MatchingAlgorithm.Services.AzureManagement;
@@ -684,6 +685,194 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
                 return DataRefreshRunResult.Completed(NewHlaVersion);
             });
         }
+
+        #endregion
+
+        #region Host shutdown
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheHostShutsDownDuringTheRun_StopsTheRunAndThrows()
+        {
+            // Throwing makes the invocation fail, so that Service Bus delivers the request again and the next invocation
+            // continues the record.
+            using var shutdown = new CancellationTokenSource();
+            GivenTheHostShutsDownDuringTheRun(shutdown);
+
+            await dataRefreshOrchestrator.Invoking(o => o.OrchestrateDataRefresh(DefaultRecordId, null, shutdown.Token))
+                .Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheHostShutsDownDuringTheRun_ReleasesTheLease()
+        {
+            using var shutdown = new CancellationTokenSource();
+            GivenTheHostShutsDownDuringTheRun(shutdown);
+
+            await dataRefreshOrchestrator.Invoking(o => o.OrchestrateDataRefresh(DefaultRecordId, null, shutdown.Token))
+                .Should().ThrowAsync<OperationCanceledException>();
+
+            await dataRefreshHistoryRepository.Received().ReleaseRefreshLease(DefaultRecordId, Arg.Any<Guid>());
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheHostShutsDownDuringTheRun_DoesNotCloseTheRecordOrNotify()
+        {
+            // The record continues from its last completed stage on the next delivery of the request.
+            using var shutdown = new CancellationTokenSource();
+            GivenTheHostShutsDownDuringTheRun(shutdown);
+
+            await dataRefreshOrchestrator.Invoking(o => o.OrchestrateDataRefresh(DefaultRecordId, null, shutdown.Token))
+                .Should().ThrowAsync<OperationCanceledException>();
+
+            await dataRefreshHistoryRepository.DidNotReceiveWithAnyArgs().CloseRecord(default, default, default, default);
+            await dataRefreshCompletionNotifier.DidNotReceiveWithAnyArgs().NotifyOfFailure(default);
+            await precomputationRunCanceller.DidNotReceiveWithAnyArgs().CancelRun(null);
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheRunFailsWhileTheHostShutsDown_DoesNotCloseTheRecordAndThrows()
+        {
+            // The shutdown itself can make a stage fail with an exception that is not a cancellation, for example a
+            // closed connection. The stages completed so far must not be thrown away.
+            using var shutdown = new CancellationTokenSource();
+            dataRefreshRunner.RefreshData(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns<DataRefreshRunResult>(_ =>
+            {
+                shutdown.Cancel();
+                throw new InvalidOperationException("The connection was closed.");
+            });
+
+            await dataRefreshOrchestrator.Invoking(o => o.OrchestrateDataRefresh(DefaultRecordId, null, shutdown.Token))
+                .Should().ThrowAsync<InvalidOperationException>();
+
+            await dataRefreshHistoryRepository.DidNotReceiveWithAnyArgs().CloseRecord(default, default, default, default);
+            await dataRefreshCompletionNotifier.DidNotReceiveWithAnyArgs().NotifyOfFailure(default);
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheHostShutsDownDuringTheRun_ShortensTheLeaseToTwoRenewalIntervals()
+        {
+            // If the process is stopped before the lease is released, the short lease lets the next delivery of the
+            // request claim the record soon.
+            dataRefreshOrchestrator = BuildDataRefreshOrchestrator(ShortLeaseTimings());
+            var renewalExpiries = new List<DateTime>();
+            dataRefreshHistoryRepository
+                .TryRenewRefreshLease(Arg.Any<int>(), Arg.Any<Guid>(), Arg.Do<DateTime>(expiry => renewalExpiries.Add(expiry)))
+                .Returns(true);
+            using var shutdown = new CancellationTokenSource();
+            GivenTheHostShutsDownDuringTheRun(shutdown);
+            var shutdownStartedUtc = DateTime.UtcNow;
+
+            await dataRefreshOrchestrator.Invoking(o => o.OrchestrateDataRefresh(DefaultRecordId, null, shutdown.Token))
+                .Should().ThrowAsync<OperationCanceledException>();
+
+            renewalExpiries.Should().NotBeEmpty();
+            renewalExpiries.Should().OnlyContain(expiry => expiry < shutdownStartedUtc.AddSeconds(10));
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenAnotherInvocationHoldsAShortLease_WaitsForItAndClaimsTheRecord()
+        {
+            // The invocation of a host that shut down holds a short lease, or one that ended moments ago.
+            dataRefreshHistoryRepository.TryClaimRefreshLease(default, default, default, default).ReturnsForAnyArgs(false, true);
+            GivenTheRecordIsHeldByAnotherInvocationUntil(DateTime.UtcNow.AddSeconds(-10));
+
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
+
+            await dataRefreshRunner.Received().RefreshData(DefaultRecordId, Arg.Any<CancellationToken>());
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheShortLeaseIsStillHeldAfterTheWait_ThrowsWithoutRunningAnyStage()
+        {
+            // Only one more try, so that two invocations never wait for each other in a loop. Then throws, so that Service Bus
+            // delivers the request again: the stopping invocation cannot, because its own delivery was already abandoned.
+            RefuseTheLeaseClaim();
+            GivenTheRecordIsHeldByAnotherInvocationUntil(DateTime.UtcNow.AddSeconds(-10));
+
+            await dataRefreshOrchestrator.Invoking(o => o.OrchestrateDataRefresh(DefaultRecordId))
+                .Should().ThrowAsync<DataRefreshShortLeaseStillHeldException>();
+
+            await dataRefreshHistoryRepository.ReceivedWithAnyArgs(2).TryClaimRefreshLease(default, default, default, default);
+            await dataRefreshRunner.DidNotReceiveWithAnyArgs().RefreshData(default, default);
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheRecordIsHeldWithANormalLeaseAfterTheWait_RefusesWithoutThrowing()
+        {
+            // Another invocation claimed the record during the wait, and now holds a normal lease: the request is not needed.
+            RefuseTheLeaseClaim();
+            dataRefreshHistoryRepository.FindRecord(DefaultRecordId).Returns(
+                HeldByAnotherInvocationUntil(DateTime.UtcNow.AddSeconds(-10)),
+                HeldByAnotherInvocationUntil(DateTime.UtcNow.AddMinutes(30)));
+
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
+
+            await dataRefreshHistoryRepository.ReceivedWithAnyArgs(2).TryClaimRefreshLease(default, default, default, default);
+            await dataRefreshRunner.DidNotReceiveWithAnyArgs().RefreshData(default, default);
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenAnotherInvocationHoldsANormalLease_RefusesAtOnce()
+        {
+            // A duplicate delivery while a running invocation holds the lease.
+            RefuseTheLeaseClaim();
+            GivenTheRecordIsHeldByAnotherInvocationUntil(DateTime.UtcNow.AddMinutes(29));
+
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
+
+            await dataRefreshHistoryRepository.ReceivedWithAnyArgs(1).TryClaimRefreshLease(default, default, default, default);
+            await dataRefreshRunner.DidNotReceiveWithAnyArgs().RefreshData(default, default);
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheRecordWithAShortLeaseIsClosed_RefusesAtOnce()
+        {
+            RefuseTheLeaseClaim();
+            dataRefreshHistoryRepository.FindRecord(DefaultRecordId).Returns(DataRefreshRecordBuilder.New
+                .With(r => r.Id, DefaultRecordId)
+                .With(r => r.LeaseOwner, Guid.NewGuid())
+                .With(r => r.LeaseExpiresUtc, DateTime.UtcNow.AddSeconds(-10))
+                .SuccessfullyCompleted()
+                .Build());
+
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
+
+            await dataRefreshHistoryRepository.ReceivedWithAnyArgs(1).TryClaimRefreshLease(default, default, default, default);
+        }
+
+        /// <summary>
+        /// The shortest timings the orchestrator accepts, so that the heartbeat ticks within the lifetime of a unit test.
+        /// </summary>
+        private static DataRefreshSettings ShortLeaseTimings() => DataRefreshSettingsBuilder.New
+            .With(s => s.LeaseDurationMinutes, 1)
+            .With(s => s.LeaseRenewalIntervalSeconds, 1)
+            .Build();
+
+        /// <summary>
+        /// Sets up a refresh during which the host starts to shut down. The refresh goes on for a moment, as a stage does
+        /// until its next batch boundary, and then stops on the cancellation.
+        /// </summary>
+        private void GivenTheHostShutsDownDuringTheRun(CancellationTokenSource shutdown)
+        {
+            dataRefreshRunner.RefreshData(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns<DataRefreshRunResult>(call =>
+            {
+                shutdown.Cancel();
+                Thread.Sleep(TimeSpan.FromSeconds(1));
+                call.Arg<CancellationToken>().ThrowIfCancellationRequested();
+                return DataRefreshRunResult.Completed(NewHlaVersion);
+            });
+        }
+
+        private void GivenTheRecordIsHeldByAnotherInvocationUntil(DateTime leaseExpiresUtc)
+        {
+            dataRefreshHistoryRepository.FindRecord(DefaultRecordId).Returns(HeldByAnotherInvocationUntil(leaseExpiresUtc));
+        }
+
+        private static DataRefreshRecord HeldByAnotherInvocationUntil(DateTime leaseExpiresUtc) => DataRefreshRecordBuilder.New
+            .With(r => r.Id, DefaultRecordId)
+            .With(r => r.LeaseOwner, Guid.NewGuid())
+            .With(r => r.LeaseExpiresUtc, leaseExpiresUtc)
+            .Build();
 
         #endregion
 
