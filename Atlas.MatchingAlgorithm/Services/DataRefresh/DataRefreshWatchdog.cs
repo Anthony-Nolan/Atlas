@@ -60,26 +60,30 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
 
         public async Task RecoverStalledRefreshes()
         {
-            var graceCutoffUtc = DateTime.UtcNow - ValidatedGraceDuration();
+            var (graceDuration, leaseExpiryMargin) = ValidatedTimings();
+            var now = DateTime.UtcNow;
+            var graceCutoffUtc = now - graceDuration;
+            var leaseExpiryCutoffUtc = now - leaseExpiryMargin;
 
             await ReportPausedRefreshes();
 
-            var stalledRecordIds = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(graceCutoffUtc);
+            var stalledRecordIds = await dataRefreshHistoryRepository.GetStalledRefreshRecordIds(leaseExpiryCutoffUtc, graceCutoffUtc);
             if (stalledRecordIds.Count == 0)
             {
                 return;
             }
 
             logger.SendTrace(
-                $"{LoggingPrefix} Found {stalledRecordIds.Count} stalled data refresh record(s), idle since before {graceCutoffUtc:u}. " +
-                "Re-requesting each; whichever invocation claims a record will resume it from its last completed stage.", LogLevel.Warn);
+                $"{LoggingPrefix} Found {stalledRecordIds.Count} stalled data refresh record(s): with a lease that ended before " +
+                $"{leaseExpiryCutoffUtc:u}, or with no lease and idle since before {graceCutoffUtc:u}. Re-requesting each; whichever " +
+                "invocation claims a record will resume it from its last completed stage.", LogLevel.Warn);
 
             var failures = new List<Exception>();
             foreach (var recordId in stalledRecordIds)
             {
                 try
                 {
-                    await ReRequestStalledRecord(recordId, graceCutoffUtc);
+                    await ReRequestStalledRecord(recordId, leaseExpiryCutoffUtc, graceCutoffUtc);
                 }
                 catch (Exception e)
                 {
@@ -114,7 +118,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             }
         }
 
-        private async Task ReRequestStalledRecord(int recordId, DateTime graceCutoffUtc)
+        private async Task ReRequestStalledRecord(int recordId, DateTime leaseExpiryCutoffUtc, DateTime graceCutoffUtc)
         {
             await serviceBusClient.PublishToRequestTopic(new ValidatedDataRefreshRequest { DataRefreshRecordId = recordId });
 
@@ -122,25 +126,35 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             logger.SendEvent(StallRecoveredEventName, LogLevel.Warn, new Dictionary<string, string>
             {
                 { "DataRefreshRecordId", recordId.ToString() },
+                { "LeaseExpiryCutoffUtc", leaseExpiryCutoffUtc.ToString("u") },
                 { "GraceCutoffUtc", graceCutoffUtc.ToString("u") }
             });
         }
 
-        private TimeSpan ValidatedGraceDuration()
+        private (TimeSpan GraceDuration, TimeSpan LeaseExpiryMargin) ValidatedTimings()
         {
             var graceDuration = TimeSpan.FromMinutes(dataRefreshSettings.WatchdogGraceDurationMinutes);
             var leaseDuration = TimeSpan.FromMinutes(dataRefreshSettings.LeaseDurationMinutes);
+            var leaseExpiryMargin = TimeSpan.FromMinutes(dataRefreshSettings.WatchdogLeaseExpiryMarginMinutes);
 
             if (graceDuration <= TimeSpan.Zero || graceDuration <= leaseDuration)
             {
                 throw new InvalidDataRefreshConfigurationException(
                     $"Data refresh watchdog settings are invalid. {nameof(DataRefreshSettings.WatchdogGraceDurationMinutes)} " +
                     $"({dataRefreshSettings.WatchdogGraceDurationMinutes}) must be positive, and must exceed " +
-                    $"{nameof(DataRefreshSettings.LeaseDurationMinutes)} ({dataRefreshSettings.LeaseDurationMinutes}), or a refresh that " +
-                    "is merely between lease renewals could be mistaken for one that has stalled.");
+                    $"{nameof(DataRefreshSettings.LeaseDurationMinutes)} ({dataRefreshSettings.LeaseDurationMinutes}), or a record " +
+                    "whose request message is still on its way could be mistaken for one that has stalled.");
             }
 
-            return graceDuration;
+            if (leaseExpiryMargin <= TimeSpan.Zero)
+            {
+                throw new InvalidDataRefreshConfigurationException(
+                    $"Data refresh watchdog settings are invalid. {nameof(DataRefreshSettings.WatchdogLeaseExpiryMarginMinutes)} " +
+                    $"({dataRefreshSettings.WatchdogLeaseExpiryMarginMinutes}) must be positive, or a difference between the clocks of " +
+                    "two hosts could make a running refresh look stalled.");
+            }
+
+            return (graceDuration, leaseExpiryMargin);
         }
     }
 }

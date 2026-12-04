@@ -115,22 +115,26 @@ namespace Atlas.MatchingAlgorithm.Data.Persistent.Repositories
         /// never complete unless they are re-requested.
         /// </summary>
         /// <remarks>
-        /// The lease clause is deliberately phrased the way <see cref="TryClaimRefreshLease"/> decides claimability,
-        /// rather than in terms of the expiry alone. That call reads a set owner with no expiry as still held, since
-        /// SQL makes the expiry comparison UNKNOWN; keying off the expiry here instead would re-request such a record
-        /// on every sweep, forever, while no invocation could ever claim it.
+        /// A record with a lease is stalled when its lease ended before <paramref name="leaseExpiryCutoffUtc"/>. The lease
+        /// of a running refresh is renewed all the time, so an ended lease means that the invocation that held it is gone,
+        /// for example because its process was stopped. How long ago the record was last continued does not matter: a
+        /// refresh runs for many hours. A set owner with no expiry is never stalled, because <see cref="TryClaimRefreshLease"/>
+        /// reads it as still held - SQL makes the expiry comparison UNKNOWN - so no request could ever claim it, and it
+        /// would be re-requested on every sweep, forever.
         ///
-        /// The idle check is the other non-obvious clause. An absent <see cref="DataRefreshRecord.LeaseOwner"/> is not by
-        /// itself evidence of a stall: a record created moments ago, whose request message is still in flight, has yet
-        /// to be leased, and so has one whose run has just failed and released its lease while Service Bus redelivers
-        /// the request. Both recover unaided. Requiring the record to have been idle for the whole grace period as well
-        /// excludes them, and catches the one stall no lease can reveal - a request message that was never delivered.
+        /// A record without a lease is stalled when it has been idle since before <paramref name="idleCutoffUtc"/>. An
+        /// absent <see cref="DataRefreshRecord.LeaseOwner"/> is not by itself evidence of a stall: a record created moments
+        /// ago, whose request message is still in flight, has yet to be leased, and so has one whose run has just failed and
+        /// released its lease while Service Bus redelivers the request. Both recover unaided. Requiring the record to have
+        /// been idle for the whole grace period as well excludes them, and catches the one stall no lease can reveal - a
+        /// request message that was never delivered.
         ///
         /// A paused record is not stalled: it waits for a manual decision, and no invocation can claim it. A record with a
         /// pending decision is not paused, so it is found here when the request of the decision was not published.
         /// </remarks>
-        /// <param name="graceCutoffUtc">The record must have been idle since before this time to count as stalled.</param>
-        Task<IReadOnlyCollection<int>> GetStalledRefreshRecordIds(DateTime graceCutoffUtc);
+        /// <param name="leaseExpiryCutoffUtc">A record with a lease counts as stalled when its lease ended before this time.</param>
+        /// <param name="idleCutoffUtc">A record without a lease counts as stalled when it has been idle since before this time.</param>
+        Task<IReadOnlyCollection<int>> GetStalledRefreshRecordIds(DateTime leaseExpiryCutoffUtc, DateTime idleCutoffUtc);
 
         /// <returns>The record with this id, or null when there is none. Not tracked, so it always shows the stored values.</returns>
         Task<DataRefreshRecord> FindRecord(int recordId);
@@ -343,13 +347,13 @@ namespace Atlas.MatchingAlgorithm.Data.Persistent.Repositories
         }
 
         /// <inheritdoc />
-        public async Task<IReadOnlyCollection<int>> GetStalledRefreshRecordIds(DateTime graceCutoffUtc)
+        public async Task<IReadOnlyCollection<int>> GetStalledRefreshRecordIds(DateTime leaseExpiryCutoffUtc, DateTime idleCutoffUtc)
         {
             return await Context.DataRefreshRecords
                 .Where(r => r.RefreshEndUtc == null
                             && r.AwaitingManualDecisionSinceUtc == null
-                            && (r.LeaseOwner == null || r.LeaseExpiresUtc < graceCutoffUtc)
-                            && (r.RefreshLastContinuedUtc ?? r.RefreshRequestedUtc) < graceCutoffUtc)
+                            && ((r.LeaseOwner != null && r.LeaseExpiresUtc < leaseExpiryCutoffUtc)
+                                || (r.LeaseOwner == null && (r.RefreshLastContinuedUtc ?? r.RefreshRequestedUtc) < idleCutoffUtc)))
                 .Select(r => r.Id)
                 .ToListAsync();
         }

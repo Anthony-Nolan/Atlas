@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Atlas.Common.Utils;
 using Atlas.MatchingAlgorithm.ApplicationInsights.ContextAwareLogging;
@@ -88,7 +89,8 @@ namespace Atlas.MatchingAlgorithm.Functions.DataRefresh.Functions
                 "%DataRefresh:RequestsTopic%",
                 "%DataRefresh:RequestsTopicSubscription%",
                 Connection = "MessagingServiceBus:ConnectionString")]
-            ValidatedDataRefreshRequest request)
+            ValidatedDataRefreshRequest request,
+            CancellationToken cancellationToken)
         {
             // Logged before anything else can fail, and before any guard runs, so that every delivery leaves a trace -
             // including the duplicates the lease turns away. Concurrent invocations of the same record are otherwise
@@ -98,7 +100,8 @@ namespace Atlas.MatchingAlgorithm.Functions.DataRefresh.Functions
             logger.SendTrace(
                 $"DATA REFRESH: Invocation {invocationId} received a request to run data refresh record {request.DataRefreshRecordId}.");
 
-            await dataRefreshOrchestrator.OrchestrateDataRefresh(request.DataRefreshRecordId, invocationId);
+            // The token is signalled when the host is about to stop this invocation, for example on a restart of the app.
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(request.DataRefreshRecordId, invocationId, cancellationToken);
         }
 
         [SuppressMessage(null, SuppressMessage.UnusedParameter, Justification = SuppressMessage.UsedByAzureTrigger)]

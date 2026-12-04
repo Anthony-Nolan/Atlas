@@ -56,6 +56,7 @@ locals {
     "DataRefresh:SendRetryCooldownSeconds"                                                  = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
     "DataRefresh:WatchdogCronSchedule"                                                      = var.DATA_REFRESH_WATCHDOG_CRON_SCHEDULE
     "DataRefresh:WatchdogGraceDurationMinutes"                                              = var.DATA_REFRESH_WATCHDOG_GRACE_DURATION_MINUTES
+    "DataRefresh:WatchdogLeaseExpiryMarginMinutes"                                          = var.DATA_REFRESH_WATCHDOG_LEASE_EXPIRY_MARGIN_MINUTES
 
     "DistributedCache:ConnectionString"        = var.distributed_cache.connection_string
     "DistributedCache:Enabled"                 = var.distributed_cache.enabled

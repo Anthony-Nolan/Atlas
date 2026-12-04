@@ -494,7 +494,13 @@ variable "MATCHING_DATA_REFRESH_WATCHDOG_CRON_SCHEDULE" {
 variable "MATCHING_DATA_REFRESH_WATCHDOG_GRACE_DURATION_MINUTES" {
   type        = number
   default     = 60
-  description = "How long a refresh record must show no sign of life before the watchdog re-requests it. Must exceed MATCHING_DATA_REFRESH_LEASE_DURATION_MINUTES, so that a run between lease renewals is never mistaken for a stalled one."
+  description = "How long a refresh record that holds no lease must show no sign of life before the watchdog re-requests it. Must exceed MATCHING_DATA_REFRESH_LEASE_DURATION_MINUTES, so that a record whose request message is still on its way is never mistaken for a stalled one."
+}
+
+variable "MATCHING_DATA_REFRESH_WATCHDOG_LEASE_EXPIRY_MARGIN_MINUTES" {
+  type        = number
+  default     = 5
+  description = "How long after the end of its lease a refresh record that still holds a lease counts as stalled, so that the watchdog re-requests it. Must be positive. Covers the difference between the clocks of two hosts."
 }
 
 variable "MATCHING_DATA_REFRESH_PRECOMPUTE_ABANDON_BATCHES_CRON_SCHEDULE" {

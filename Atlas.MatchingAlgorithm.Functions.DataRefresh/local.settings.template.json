@@ -29,6 +29,7 @@
     "DataRefresh:SendRetryCooldownSeconds": 20,
     "DataRefresh:WatchdogCronSchedule": "0 */15 * * * *",
     "DataRefresh:WatchdogGraceDurationMinutes": 60,
+    "DataRefresh:WatchdogLeaseExpiryMarginMinutes": 5,
     "DataRefresh:DataRefreshDonorUpdatesShouldBeFullyTransactional": false,
     "DataRefresh:Precompute:RequestsTopic": "donor-genotype-precomputation-requests",
     "DataRefresh:Precompute:RequestsSubscription": "precomputation-worker",

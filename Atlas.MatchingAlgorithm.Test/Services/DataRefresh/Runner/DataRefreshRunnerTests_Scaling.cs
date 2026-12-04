@@ -1,9 +1,11 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Atlas.MatchingAlgorithm.Data.Persistent.Models;
 using Atlas.MatchingAlgorithm.Models.AzureManagement;
 using Atlas.MatchingAlgorithm.Test.TestHelpers.Builders.DataRefresh;
 using Atlas.Common.Test.SharedTestHelpers.Builders;
+using AwesomeAssertions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NUnit.Framework;
@@ -170,6 +172,30 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh.Runner
             {
                 await azureDatabaseManager.Received().UpdateDatabaseSize(settings.DatabaseAName, AzureDatabaseSize.S0, Arg.Any<int?>());
             }
+        }
+
+        [Test]
+        public async Task RefreshData_WhenAStageFailsAfterTheRunIsCancelled_DoesNotScaleTheDatabaseToDormantSize()
+        {
+            // For example a closed connection while the host shuts down. The next invocation continues the record on this
+            // database, and does not scale it up again, because the scale-up stage is already complete.
+            var settings = DataRefreshSettingsBuilder.New
+                .With(s => s.DatabaseAName, "db-a")
+                .With(s => s.DormantDatabaseSize, "S0")
+                .Build();
+            dataRefreshRunner = BuildDataRefreshRunner(settings);
+            activeDatabaseProvider.GetDormantDatabase().Returns(TransientDatabase.DatabaseA);
+            using var cancellation = new CancellationTokenSource();
+            hlaProcessor.UpdateDonorHla(default, default).ReturnsForAnyArgs(_ =>
+            {
+                cancellation.Cancel();
+                throw new InvalidOperationException("The connection was closed.");
+            });
+
+            var act = () => dataRefreshRunner.RefreshData(default, cancellation.Token);
+
+            await act.Should().ThrowAsync<InvalidOperationException>();
+            await azureDatabaseManager.DidNotReceive().UpdateDatabaseSize(settings.DatabaseAName, AzureDatabaseSize.S0, Arg.Any<int?>());
         }
     }
 }
