@@ -16,9 +16,19 @@ namespace Atlas.RepeatSearch.Services.Search
 {
     public interface IRepeatSearchDispatcher
     {
+        /// <summary>
+        /// Validates the request and queues the repeat search. Sends no search tracking event.
+        /// </summary>
+        /// <returns>A unique identifier for the dispatched search request</returns>
         Task<string> DispatchSearch(RepeatSearchRequest matchingRequest);
 
-        Task DispatchSearchTrackingEvent(RepeatSearchRequest repeatSearchRequest, string id);
+        /// <summary>
+        /// Validates the request, publishes the <see cref="SearchTrackingEventType.SearchRequested"/> event, and only then
+        /// queues the repeat search, so search tracking always gets <c>SearchRequested</c> before any event of the search itself.
+        /// If queueing fails, the exception is thrown on, and search tracking keeps a request with no attempts.
+        /// </summary>
+        /// <returns>A unique identifier for the dispatched search request</returns>
+        Task<string> DispatchSearchWithTracking(RepeatSearchRequest matchingRequest);
     }
 
     public class RepeatSearchDispatcher : IRepeatSearchDispatcher
@@ -32,12 +42,29 @@ namespace Atlas.RepeatSearch.Services.Search
             this.searchTrackingServiceBusClient = searchTrackingServiceBusClient;
         }
 
-        /// <returns>A unique identifier for the dispatched search request</returns>
         public async Task<string> DispatchSearch(RepeatSearchRequest matchingRequest)
         {
-            await new RepeatSearchRequestValidator().ValidateAndThrowAsync(matchingRequest);
-            var repeatSearchRequestId = Guid.NewGuid().ToString();
+            var repeatSearchRequestId = await ValidateAndCreateId(matchingRequest);
+            await PublishSearch(matchingRequest, repeatSearchRequestId);
+            return repeatSearchRequestId;
+        }
 
+        public async Task<string> DispatchSearchWithTracking(RepeatSearchRequest matchingRequest)
+        {
+            var repeatSearchRequestId = await ValidateAndCreateId(matchingRequest);
+            await PublishSearchRequestedEvent(matchingRequest, repeatSearchRequestId);
+            await PublishSearch(matchingRequest, repeatSearchRequestId);
+            return repeatSearchRequestId;
+        }
+
+        private static async Task<string> ValidateAndCreateId(RepeatSearchRequest matchingRequest)
+        {
+            await new RepeatSearchRequestValidator().ValidateAndThrowAsync(matchingRequest);
+            return Guid.NewGuid().ToString();
+        }
+
+        private async Task PublishSearch(RepeatSearchRequest matchingRequest, string repeatSearchRequestId)
+        {
             var identifiedRepeatSearchRequest = new IdentifiedRepeatSearchRequest
             {
                 OriginalSearchId = matchingRequest.OriginalSearchId,
@@ -45,11 +72,9 @@ namespace Atlas.RepeatSearch.Services.Search
                 RepeatSearchId = repeatSearchRequestId
             };
             await repeatSearchServiceBusClient.PublishToRepeatSearchRequestsTopic(identifiedRepeatSearchRequest);
-
-            return repeatSearchRequestId;
         }
 
-        public async Task DispatchSearchTrackingEvent(RepeatSearchRequest repeatSearchRequest, string id)
+        private async Task PublishSearchRequestedEvent(RepeatSearchRequest repeatSearchRequest, string id)
         {
             var searchRequestedEvent = new SearchRequestedEvent
             {

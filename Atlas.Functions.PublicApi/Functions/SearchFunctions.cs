@@ -93,9 +93,8 @@ namespace Atlas.Functions.PublicApi.Functions
             ResolveParallelMatchPrediction(searchRequest);
             var precomputedGenotypeSetsSource = ResolveUsePrecomputedGenotypeSets(searchRequest);
 
-            var id = await searchDispatcher.DispatchSearch(searchRequest);
+            var id = await searchDispatcher.DispatchSearchWithTracking(searchRequest);
             LogPrecomputedGenotypeSetsChoice(searchRequest, precomputedGenotypeSetsSource, id, null);
-            await searchDispatcher.DispatchSearchTrackingEvent(searchRequest, id);
 
             return new JsonResult(new SearchInitiationResponse {SearchIdentifier = id});
         }
@@ -125,10 +124,9 @@ namespace Atlas.Functions.PublicApi.Functions
             // Chosen again: a repeat search does not reuse the method of its original search.
             var precomputedGenotypeSetsSource = ResolveUsePrecomputedGenotypeSets(repeatSearchRequest.SearchRequest);
 
-            var repeatSearchId = await repeatSearchDispatcher.DispatchSearch(repeatSearchRequest);
+            var repeatSearchId = await repeatSearchDispatcher.DispatchSearchWithTracking(repeatSearchRequest);
             LogPrecomputedGenotypeSetsChoice(
                 repeatSearchRequest.SearchRequest, precomputedGenotypeSetsSource, repeatSearchRequest.OriginalSearchId, repeatSearchId);
-            await repeatSearchDispatcher.DispatchSearchTrackingEvent(repeatSearchRequest, repeatSearchId);
 
             return new JsonResult(new SearchInitiationResponse
             {
