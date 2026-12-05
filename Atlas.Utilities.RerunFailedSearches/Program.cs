@@ -1,4 +1,5 @@
 using Atlas.SearchTracking.Data.Context;
+using RepeatSearchContextFactory = Atlas.RepeatSearch.Data.Context.ContextFactory;
 using Atlas.Utilities.RerunFailedSearches;
 using Azure.Messaging.ServiceBus;
 using Microsoft.Extensions.Configuration;
@@ -20,20 +21,24 @@ var settings = configuration.GetSection("Rerun").Get<RerunSettings>() ?? new Rer
 
 if (string.IsNullOrWhiteSpace(settings.ServiceBusConnectionString) ||
     settings.ServiceBusConnectionString.Equals("override-this", StringComparison.OrdinalIgnoreCase) ||
-    string.IsNullOrWhiteSpace(settings.SearchTrackingConnectionString))
+    string.IsNullOrWhiteSpace(settings.SearchTrackingConnectionString) ||
+    string.IsNullOrWhiteSpace(settings.RepeatSearchConnectionString))
 {
     throw new InvalidOperationException(
-        "Rerun:ServiceBusConnectionString and Rerun:SearchTrackingConnectionString must be set " +
+        "Rerun:ServiceBusConnectionString, Rerun:SearchTrackingConnectionString and Rerun:RepeatSearchConnectionString must be set " +
         "(copy appsettings.template.json to appsettings.json and fill them in, or provide them as environment variables).");
 }
 
 await using var serviceBusClient = new ServiceBusClient(settings.ServiceBusConnectionString);
 var contextFactory = new ContextFactory();
+var repeatSearchContextFactory = new RepeatSearchContextFactory();
 
 var runner = new RerunFailedSearchesRunner(
     new FailedSearchNotificationReader(serviceBusClient),
     new FailedSearchTrackingReader(() => contextFactory.Create(settings.SearchTrackingConnectionString)),
     new FailedSearchResubmitter(serviceBusClient, settings),
+    new RepeatSearchHistoryReader(() => repeatSearchContextFactory.Create(settings.RepeatSearchConnectionString)),
+    new MatchingResultsNotificationReader(serviceBusClient),
     settings,
     Console.Out);
 

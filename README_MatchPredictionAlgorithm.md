@@ -338,7 +338,9 @@ the value:
 - A search that does not pass through the Public API, with an empty value, is computed live.
 - The rerun utility (`Atlas.Utilities.RerunFailedSearches`) clears the value before it sends a search again. The
   stored request holds the value that was chosen when the search was first accepted, and a rerun does not pass through
-  the Public API, so it is computed live.
+  the Public API, so it is computed live. The exception is a repeat search that has already changed its stored result
+  set: the utility sends its matching results notification again, not its request, and match prediction keeps the
+  method that was chosen for the repeat search (it reads the value from the matching results file).
 - When the precomputed path is off for a search, nothing stored is read, trusted or written: every donor runs the
   complete live pipeline.
 - Search Tracking saves the method of each search in `SearchRequestMatchPredictions.IsPrecomputedMatchPrediction`,

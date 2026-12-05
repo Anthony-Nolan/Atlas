@@ -21,6 +21,7 @@
     <ProjectReference Include="..\Atlas.Client.Models\Atlas.Client.Models.csproj" />
     <ProjectReference Include="..\Atlas.MatchingAlgorithm.Common\Atlas.MatchingAlgorithm.Common.csproj" />
     <ProjectReference Include="..\Atlas.RepeatSearch\Atlas.RepeatSearch.csproj" />
+    <ProjectReference Include="..\Atlas.RepeatSearch.Data\Atlas.RepeatSearch.Data.csproj" />
     <ProjectReference Include="..\Atlas.SearchTracking.Data\Atlas.SearchTracking.Data.csproj" />
   </ItemGroup>
 

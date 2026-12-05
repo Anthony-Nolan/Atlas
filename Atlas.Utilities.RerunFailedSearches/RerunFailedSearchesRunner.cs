@@ -3,13 +3,17 @@ namespace Atlas.Utilities.RerunFailedSearches
     /// <summary>
     /// One-time utility (ATL-158) that finds searches which failed after a given date and re-submits them
     /// directly onto the matching request topics with a configurable <c>ParallelMatchPrediction</c> value.
-    /// Runs first-time searches and repeat searches as two independent passes.
+    /// Runs first-time searches and repeat searches as two independent passes. A repeat search that has already changed the
+    /// stored result set of its original search is not sent again: its matching results notification is sent again instead
+    /// (ATL-612).
     /// </summary>
     public class RerunFailedSearchesRunner
     {
         private readonly IFailedSearchNotificationReader notificationReader;
         private readonly IFailedSearchTrackingReader trackingReader;
         private readonly IFailedSearchResubmitter resubmitter;
+        private readonly IRepeatSearchHistoryReader historyReader;
+        private readonly IMatchingResultsNotificationReader matchingNotificationReader;
         private readonly RerunSettings settings;
         private readonly TextWriter output;
 
@@ -17,12 +21,16 @@ namespace Atlas.Utilities.RerunFailedSearches
             IFailedSearchNotificationReader notificationReader,
             IFailedSearchTrackingReader trackingReader,
             IFailedSearchResubmitter resubmitter,
+            IRepeatSearchHistoryReader historyReader,
+            IMatchingResultsNotificationReader matchingNotificationReader,
             RerunSettings settings,
             TextWriter output)
         {
             this.notificationReader = notificationReader;
             this.trackingReader = trackingReader;
             this.resubmitter = resubmitter;
+            this.historyReader = historyReader;
+            this.matchingNotificationReader = matchingNotificationReader;
             this.settings = settings;
             this.output = output;
         }
@@ -81,20 +89,69 @@ namespace Atlas.Utilities.RerunFailedSearches
             var tracked = await trackingReader.GetRepeatSearches(identifiers, inputs.OnlyReplayMatchPredictionParallelFailures);
             output.WriteLine($"[RepeatSearches] Matching tracked repeat searches to re-run: {tracked.Count}");
 
+            if (tracked.Count == 0)
+            {
+                return;
+            }
+
+            // A repeat search with a history row has already changed the stored result set of its original search. Its request
+            // must not be sent again: the repeat search would send no results. Only its match prediction is run again.
+            var recordedIds = await historyReader.GetRecordedRepeatSearchIds(
+                tracked.Select(s => s.SearchIdentifier.ToString()).Distinct().ToList());
+            output.WriteLine($"[RepeatSearches] Of these, already recorded in the repeat search history: {recordedIds.Count}");
+
+            var notifications = recordedIds.Count == 0
+                ? new Dictionary<string, MatchingResultsNotificationMessage>()
+                : await matchingNotificationReader.GetSuccessfulRepeatSearchNotifications(
+                    settings.RepeatSearchMatchingResultsTopic, settings.ResultsAuditSubscription, recordedIds.ToList());
+
+            int requestsSent = 0, notificationsSent = 0, skipped = 0, failedCount = 0;
+
             foreach (var search in tracked)
             {
+                var repeatSearchId = search.SearchIdentifier.ToString();
+                var originalSearchId = search.OriginalSearchIdentifier!.Value.ToString();
+                var label = $"repeat {repeatSearchId} (original {originalSearchId})";
+
                 try
                 {
-                    var originalSearchId = search.OriginalSearchIdentifier.Value.ToString();
-                    output.WriteLine($"[RepeatSearches] re-submitting repeat {search.SearchIdentifier} (original {originalSearchId})");
-                    await resubmitter.ResubmitRepeatSearch(
-                        search.SearchIdentifier.ToString(), originalSearchId, search.RequestJson, inputs.ForcedParallelMatchPredictionInRequest);
+                    if (!recordedIds.Contains(repeatSearchId))
+                    {
+                        output.WriteLine($"[RepeatSearches] re-submitting {label}: request sent again");
+                        await resubmitter.ResubmitRepeatSearch(
+                            repeatSearchId, originalSearchId, search.RequestJson, inputs.ForcedParallelMatchPredictionInRequest);
+                        requestsSent++;
+                    }
+                    else if (notifications.TryGetValue(repeatSearchId, out var notification))
+                    {
+                        output.WriteLine(
+                            $"[RepeatSearches] {label} has already changed its stored result set: matching results notification " +
+                            $"(sent {notification.EnqueuedTimeUtc:o}) sent again to '{settings.RepeatSearchMatchingResultsTopic}', " +
+                            "so only match prediction runs again");
+                        await resubmitter.ResendRepeatSearchMatchingResultsNotification(
+                            notification, inputs.ForcedParallelMatchPredictionInRequest);
+                        notificationsSent++;
+                    }
+                    else
+                    {
+                        output.WriteLine(
+                            $"[RepeatSearches] SKIPPED {label}: it has already changed its stored result set, so its request cannot be " +
+                            $"sent again, and its matching results notification is no longer in the '{settings.ResultsAuditSubscription}' " +
+                            $"subscription of '{settings.RepeatSearchMatchingResultsTopic}'. It cannot be rerun automatically: " +
+                            "see README_Support, \"Rerunning a repeat search that failed after matching\".");
+                        skipped++;
+                    }
                 }
                 catch (Exception ex)
                 {
-                    output.WriteLine($"[RepeatSearches] FAILED to re-submit repeat {search.SearchIdentifier}: {ex.Message}");
+                    output.WriteLine($"[RepeatSearches] FAILED to re-run {label}: {ex.Message}");
+                    failedCount++;
                 }
             }
+
+            output.WriteLine(
+                $"[RepeatSearches] Requests sent again: {requestsSent}; matching results notifications sent again: {notificationsSent}; " +
+                $"skipped: {skipped}; failed: {failedCount}");
         }
 
         private static IReadOnlyCollection<Guid> ParseDistinctGuids(IEnumerable<string?> raw) =>
