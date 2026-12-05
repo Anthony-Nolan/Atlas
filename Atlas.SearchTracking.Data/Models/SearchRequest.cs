@@ -42,6 +42,9 @@ namespace Atlas.SearchTracking.Data.Models
         [Column(TypeName = "nvarchar(50)")]
         public MatchingAlgorithmFailureType? MatchingAlgorithm_FailureInfo_Type { get; set; }
 
+        [Column(TypeName = "nvarchar(50)")]
+        public MatchingAlgorithmFailureStage? MatchingAlgorithm_FailureInfo_Stage { get; set; }
+
         public byte? MatchingAlgorithm_TotalAttemptsNumber { get; set; }
 
         public int? MatchingAlgorithm_NumberOfResults { get; set; }
@@ -67,6 +70,9 @@ namespace Atlas.SearchTracking.Data.Models
 
         [Column(TypeName = "nvarchar(50)")]
         public MatchPredictionFailureType? MatchPrediction_FailureInfo_Type { get; set; }
+
+        [Column(TypeName = "nvarchar(50)")]
+        public MatchPredictionFailureStage? MatchPrediction_FailureInfo_Stage { get; set; }
 
         public int? MatchPrediction_DonorsPerBatch { get; set; }
 

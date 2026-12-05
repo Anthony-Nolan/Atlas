@@ -26,5 +26,6 @@ namespace Atlas.SearchTracking.Common.Models
         [PatientInformation]
         public string? ExceptionStacktrace { get; set; }
         public MatchPredictionFailureType? Type { get; set; }
+        public MatchPredictionFailureStage? Stage { get; set; }
     }
 }

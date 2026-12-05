@@ -21,6 +21,7 @@ using Atlas.MatchingAlgorithm.Settings.ServiceBus;
 using Atlas.MatchingAlgorithm.Test.TestHelpers.Builders.SearchRequests;
 using Atlas.SearchTracking.Common.Enums;
 using Atlas.SearchTracking.Common.Models;
+using AutoFixture;
 using AwesomeAssertions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -47,9 +48,12 @@ namespace Atlas.MatchingAlgorithm.Test.Services.Search
         private ISearchRunner searchRunner;
         private ISearchRunner batchedResultsSearchRunner;
 
+        private Fixture fixture;
+
         [SetUp]
         public void SetUp()
         {
+            fixture = new Fixture();
             searchServiceBusClient = Substitute.For<ISearchServiceBusClient>();
             searchService = Substitute.For<ISearchService>();
             resultsBlobStorageClient = Substitute.For<ISearchResultsBlobStorageClient>();
@@ -397,6 +401,75 @@ namespace Atlas.MatchingAlgorithm.Test.Services.Search
                 await searchTrackingEventPublisher.Received().ProcessCompleted(
                     Arg.Any<(string, DateTime?, int?, MatchingAlgorithmFailureInfo, MatchingAlgorithmRepeatSearchResultsDetails, int?)>());
             }
+        }
+
+        /// <summary>Makes one step of the search fail, for the search request that the test runs.</summary>
+        public delegate void FailStep(SearchRunnerTests tests, SearchRequest searchRequest);
+
+        private static IEnumerable<TestCaseData> FailingSteps()
+        {
+            yield return Step("Initiation", MatchingAlgorithmFailureType.UnexpectedError, MatchingAlgorithmFailureStage.Initiation,
+                (tests, _) => tests.searchTrackingEventPublisher.ProcessInitiation(default, default).ThrowsAsyncForAnyArgs(new Exception()));
+            yield return Step("Validation", MatchingAlgorithmFailureType.ValidationError, MatchingAlgorithmFailureStage.Validation,
+                (_, searchRequest) => searchRequest.SearchHlaData = null);
+            yield return Step("Hla lookup", MatchingAlgorithmFailureType.HlaMetadataDictionaryError, MatchingAlgorithmFailureStage.AlgorithmCore,
+                (tests, _) => tests.searchService.Search(default)
+                    .ThrowsForAnyArgs(new HlaMetadataDictionaryException(Locus.A, "hla-name", "bad hla")));
+            yield return Step("Search", MatchingAlgorithmFailureType.UnexpectedError, MatchingAlgorithmFailureStage.AlgorithmCore,
+                (tests, _) => tests.searchService.Search(default).ThrowsForAnyArgs(new Exception()));
+            yield return Step("Upload", MatchingAlgorithmFailureType.UnexpectedError, MatchingAlgorithmFailureStage.PersistingResults,
+                (tests, _) => tests.resultsBlobStorageClient
+                    .UploadResults(Arg.Any<ResultSet<MatchingAlgorithmResult>>(), Arg.Any<int>(), Arg.Any<string>())
+                    .ThrowsAsync(new Exception()));
+            yield return Step("Notification", MatchingAlgorithmFailureType.UnexpectedError, MatchingAlgorithmFailureStage.ResultsNotification,
+                (tests, _) => tests.searchServiceBusClient.PublishToResultsNotificationTopic(default).ThrowsAsyncForAnyArgs(new Exception()));
+
+            static TestCaseData Step(
+                string failingStep, MatchingAlgorithmFailureType expectedType, MatchingAlgorithmFailureStage expectedStage, FailStep failStep) =>
+                new TestCaseData(failStep, expectedType, expectedStage).SetArgDisplayNames(failingStep);
+        }
+
+        [TestCaseSource(nameof(FailingSteps))]
+        public async Task RunSearch_WhenAStepFails_SendsTheStageOfTheStepInTheCompletedEvent(
+            FailStep failStep, MatchingAlgorithmFailureType expectedType, MatchingAlgorithmFailureStage expectedStage)
+        {
+            var searchRequest = DefaultMatchingRequest;
+            failStep(this, searchRequest);
+            var request = new IdentifiedSearchRequest { Id = fixture.Create<Guid>().ToString(), SearchRequest = searchRequest };
+
+            var act = () => searchRunner.RunSearch(request, 1, default);
+
+            // An unexpected error is rethrown, so that the request is delivered again; the expected errors are not.
+            if (expectedType == MatchingAlgorithmFailureType.UnexpectedError)
+            {
+                await act.Should().ThrowAsync<Exception>();
+            }
+            else
+            {
+                await act.Should().NotThrowAsync();
+            }
+
+            await searchTrackingEventPublisher.Received(1).ProcessCompleted(
+                Arg.Is<(string, DateTime?, int?, MatchingAlgorithmFailureInfo, MatchingAlgorithmRepeatSearchResultsDetails, int?)>(e =>
+                    e.Item4.Type == expectedType && e.Item4.Stage == expectedStage));
+        }
+
+        [TestCaseSource(nameof(FailingSteps))]
+        public async Task RunSearch_WhenAStepAndTheFailureNotificationFail_StillSendsTheFailureInTheCompletedEvent(
+            FailStep failStep, MatchingAlgorithmFailureType expectedType, MatchingAlgorithmFailureStage expectedStage)
+        {
+            var searchRequest = DefaultMatchingRequest;
+            failStep(this, searchRequest);
+            matchingFailureNotificationSender.SendFailureNotification(default, default, default, default)
+                .ThrowsAsyncForAnyArgs(new Exception());
+            var request = new IdentifiedSearchRequest { Id = fixture.Create<Guid>().ToString(), SearchRequest = searchRequest };
+
+            var act = () => searchRunner.RunSearch(request, 1, default);
+
+            await act.Should().ThrowAsync<Exception>();
+            await searchTrackingEventPublisher.Received(1).ProcessCompleted(
+                Arg.Is<(string, DateTime?, int?, MatchingAlgorithmFailureInfo, MatchingAlgorithmRepeatSearchResultsDetails, int?)>(e =>
+                    e.Item4.Type == expectedType && e.Item4.Stage == expectedStage));
         }
     }
 }

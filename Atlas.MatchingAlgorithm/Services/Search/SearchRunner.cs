@@ -92,14 +92,17 @@ namespace Atlas.MatchingAlgorithm.Services.Search
             matchingAlgorithmSearchTrackingContext.SearchIdentifier = new Guid(searchRequestId);
             matchingAlgorithmSearchTrackingContext.AttemptNumber = (byte)attemptNumber;
 
+            var failureStage = MatchingAlgorithmFailureStage.Initiation;
             try
             {
                 // Must run before validation: search tracking creates the attempt row on this event, and the completed event sent from
                 // `finally` needs that row, else it is retried until dead-lettered.
                 await searchTrackingEventPublisher.ProcessInitiation(enqueuedTimeUtc.UtcDateTime, searchStartTime.UtcDateTime);
 
+                failureStage = MatchingAlgorithmFailureStage.Validation;
                 await new SearchRequestValidator().ValidateAndThrowAsync(identifiedSearchRequest.SearchRequest);
 
+                failureStage = MatchingAlgorithmFailureStage.AlgorithmCore;
                 searchStopWatch.Start();
                 var results = (await searchService.Search(identifiedSearchRequest.SearchRequest, null)).ToList();
                 searchStopWatch.Stop();
@@ -117,12 +120,14 @@ namespace Atlas.MatchingAlgorithm.Services.Search
                     MatchingStartTime = searchStartTime
                 };
 
+                failureStage = MatchingAlgorithmFailureStage.PersistingResults;
                 await searchTrackingEventPublisher.ProcessPersistingResultsStarted();
                 await resultsBlobStorageClient.UploadResults(searchResultSet, azureStorageSettings.SearchResultsBatchSize,
                     searchResultSet.SearchRequestId);
                 await searchTrackingEventPublisher.ProcessPersistingResultsEnded();
                 numberOfResults = results.Count;
 
+                failureStage = MatchingAlgorithmFailureStage.ResultsNotification;
                 var notification = new MatchingResultsNotification
                 {
                     SearchRequest = identifiedSearchRequest.SearchRequest,
@@ -151,16 +156,18 @@ namespace Atlas.MatchingAlgorithm.Services.Search
                 searchLogger.SendTrace(
                     $"Validation failed for search id: {searchRequestId}). Exception: {validationException}", LogLevel.Error);
 
-                await matchingFailureNotificationSender.SendFailureNotification(identifiedSearchRequest, attemptNumber, 0,
-                    validationException.Message);
-                resultsSentTime = DateTime.UtcNow;
-
+                // Set before the failure notification: if the notification fails too, the completed event still has the failure.
                 matchingAlgorithmFailureInfo = new MatchingAlgorithmFailureInfo
                 {
                     Type = MatchingAlgorithmFailureType.ValidationError,
+                    Stage = failureStage,
                     Message = validationException.Message,
                     ExceptionStacktrace = validationException.ToString()
                 };
+
+                await matchingFailureNotificationSender.SendFailureNotification(identifiedSearchRequest, attemptNumber, 0,
+                    validationException.Message);
+                resultsSentTime = DateTime.UtcNow;
 
                 // Do not re-throw the validation exception to prevent the search being retried or dead-lettered
             }
@@ -169,15 +176,18 @@ namespace Atlas.MatchingAlgorithm.Services.Search
             catch (HlaMetadataDictionaryException hmdException)
             {
                 searchLogger.SendTrace($"Failed to lookup HLA for search with id {searchRequestId}. Exception: {hmdException}", LogLevel.Error);
-                await matchingFailureNotificationSender.SendFailureNotification(identifiedSearchRequest, attemptNumber, 0, hmdException.Message);
-                resultsSentTime = DateTime.UtcNow;
 
+                // Set before the failure notification: if the notification fails too, the completed event still has the failure.
                 matchingAlgorithmFailureInfo = new MatchingAlgorithmFailureInfo
                 {
                     Type = MatchingAlgorithmFailureType.HlaMetadataDictionaryError,
+                    Stage = failureStage,
                     Message = hmdException.Message,
                     ExceptionStacktrace = hmdException.ToString()
                 };
+
+                await matchingFailureNotificationSender.SendFailureNotification(identifiedSearchRequest, attemptNumber, 0, hmdException.Message);
+                resultsSentTime = DateTime.UtcNow;
 
                 // Do not re-throw the HMD exception to prevent the search being retried or dead-lettered.
             }
@@ -186,16 +196,19 @@ namespace Atlas.MatchingAlgorithm.Services.Search
             {
                 searchLogger.SendTrace($"Failed to run search with id {searchRequestId}. Exception: {e}", LogLevel.Error);
 
-                await matchingFailureNotificationSender.SendFailureNotification(identifiedSearchRequest, attemptNumber,
-                    searchRequestMaxRetryCount - attemptNumber);
-                resultsSentTime = DateTime.UtcNow;
-
+                // Set before the failure notification: the results notification and the failure notification use the same topic, so
+                // when one fails the other usually fails too, and the completed event must still have the failure.
                 matchingAlgorithmFailureInfo = new MatchingAlgorithmFailureInfo
                 {
                     Type = MatchingAlgorithmFailureType.UnexpectedError,
+                    Stage = failureStage,
                     Message = e.Message,
                     ExceptionStacktrace = e.ToString()
                 };
+
+                await matchingFailureNotificationSender.SendFailureNotification(identifiedSearchRequest, attemptNumber,
+                    searchRequestMaxRetryCount - attemptNumber);
+                resultsSentTime = DateTime.UtcNow;
 
                 throw;
             }

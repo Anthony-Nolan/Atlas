@@ -62,6 +62,7 @@ namespace Atlas.SearchTracking.Data.Repositories
             searchRequest.MatchPrediction_FailureInfo_Message = matchPredictionCompletedEvent.CompletionDetails.FailureInfo?.Message;
             searchRequest.MatchPrediction_FailureInfo_ExceptionStacktrace = matchPredictionCompletedEvent.CompletionDetails.FailureInfo?.ExceptionStacktrace;
             searchRequest.MatchPrediction_FailureInfo_Type = matchPredictionCompletedEvent.CompletionDetails.FailureInfo?.Type;
+            searchRequest.MatchPrediction_FailureInfo_Stage = matchPredictionCompletedEvent.CompletionDetails.FailureInfo?.Stage;
             searchRequest.MatchPrediction_DonorsPerBatch = matchPredictionCompletedEvent.CompletionDetails.DonorsPerBatch;
             searchRequest.MatchPrediction_TotalNumberOfBatches = matchPredictionCompletedEvent.CompletionDetails.TotalNumberOfBatches;
             await context.SaveChangesAsync();
@@ -84,6 +85,7 @@ namespace Atlas.SearchTracking.Data.Repositories
             searchRequest.MatchingAlgorithm_FailureInfo_Message = matchingAlgorithmCompletedEvent.CompletionDetails.FailureInfo?.Message;
             searchRequest.MatchingAlgorithm_FailureInfo_ExceptionStacktrace = matchingAlgorithmCompletedEvent.CompletionDetails.FailureInfo?.ExceptionStacktrace;
             searchRequest.MatchingAlgorithm_FailureInfo_Type = matchingAlgorithmCompletedEvent.CompletionDetails.FailureInfo?.Type;
+            searchRequest.MatchingAlgorithm_FailureInfo_Stage = matchingAlgorithmCompletedEvent.CompletionDetails.FailureInfo?.Stage;
             searchRequest.MatchingAlgorithm_TotalAttemptsNumber = matchingAlgorithmCompletedEvent.CompletionDetails.TotalAttemptsNumber;
             searchRequest.MatchingAlgorithm_NumberOfResults = matchingAlgorithmCompletedEvent.CompletionDetails.NumberOfResults;
 
