@@ -75,9 +75,12 @@ Before any write, the script refuses a candidate that:
      wrong value would make the release fail.
    - Release variables are strings: use `false`, `500` and `Info`, without HCL quoting. For lists or maps, use
      the HCL or JSON text Terraform expects, in the style of the existing values (`show-var` shows them).
-4. **Draft the history comment** in the form `<TICKET>: <what changed: the variable, the stages, the value>. <why>.`
-   For example: `ATL-488: add TF_VAR_MATCHING_DONOR_GENOTYPE_PRECOMPUTATION_ENABLED = false to UAT and LIVE. The
-   Anthony Nolan environments do not use Match Prediction, so ...`
+4. **Draft the history comment** as one short line, `<TICKET>: <what changed>`, of about 100 characters at most.
+   The definition's history list shows comments in a narrow column, so a long comment is hard to read there. Name the
+   stages and the change, and leave the reasons and details to the Jira ticket. Don't list every variable or input
+   the change touches; summarise them. For example:
+   - `ATL-488: TF_VAR_MATCHING_DONOR_GENOTYPE_PRECOMPUTATION_ENABLED = false on UAT, LIVE`
+   - `ATL-570: DEV Terraform signs in through WIF (task groups 3.*, OAuth token, output step)`
 5. **Dry run.** Run `set-var`, `unset-var` or `edit`, and show the user the diff and the comment.
 6. **Confirm when needed.**
    - **Apply straight after the dry run** when the user stated the variable, the stages and the value, and the diff
