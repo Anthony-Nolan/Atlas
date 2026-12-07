@@ -66,10 +66,14 @@ The release signs in to Azure as the Terraform app registration through workload
 client secret or storage account key to store or rotate:
 
 - An Azure Resource Manager service connection, "Atlas Terraform WIF", uses the app registration (workload identity
-  federation, manual), and is authorised for the release pipeline. The app registration holds a federated credential
+  federation, manual). The app registration holds a federated credential
   with the issuer and subject that the service connection dialog shows. One connection serves every stage: the
   subscription comes from `TF_VAR_AZURE_SUBSCRIPTION_ID`.
 - "Allow scripts to access the OAuth token" is ticked on the agent job of each stage that runs Terraform.
+- Azure DevOps issues tokens for a service connection only to a job in which a task references it, and an environment
+  variable doesn't count. So the first step of the "Atlas - Plan Terraform" and "Atlas - Apply Terraform" task groups,
+  "Sign in check: Atlas Terraform WIF", is an Azure CLI task that uses the connection and runs `az account show`.
+  Without it, `terraform init` fails with "There is no explicit reference to service connection".
 - Every step that runs Terraform - the "terraform init", "select terraform workspace" and "plan terraform"/"apply
   terraform" steps of the "Atlas - Plan Terraform" and "Atlas - Apply Terraform" task groups, and the stage's "Make
   Terraform Output Variables Available to Azure" step - sets these environment variables:
