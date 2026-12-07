@@ -88,3 +88,8 @@ To contribute to Atlas, the following steps should be taken:
 3. Create a Github Pull Request from your fork branch to the master branch of this repository.
 4. All code changes will then be reviewed by a code owner before they can be merged into the master branch.
 5. If any testing fails post-merge, you may be asked by a repository owner to assist in fixes, as required.  
+
+### Dependabot
+[Dependabot](.github/dependabot.yml) checks the GitHub Actions used in `.github/workflows/` once a month, and opens one grouped pull request against `master` when any of them has a new version. It does not check NuGet packages for new versions (only for security updates), and it does not update the workflow copies on `rc/` or `hotfix/` branches.
+
+Dependabot's pull request titles can't include a Jira ticket ID, so whoever merges one should edit the squash commit message to the convention above, e.g. `chore: ATL-86: bump GitHub Actions`.
