@@ -88,8 +88,12 @@ client secret or storage account key to store or rotate:
 With these, the provider and the backend request a fresh token from Azure DevOps whenever they need one, so a long
 apply does not outlive its token.
 
-People who run Terraform locally sign in with `az login`, and need a data-plane role, such as `Storage Blob Data
-Contributor`, on the backend container.
+People who run Terraform locally sign in with `az login`. By default, `terraform init` then reads the storage account
+key, which needs a role on `novaterraform` that can list its keys, such as `Storage Account Key Operator Service Role`
+or `Contributor`. To use Entra auth for the backend instead, add `-backend-config="use_azuread_auth=true"` to
+`terraform init`, or set `ARM_USE_AZUREAD=true`. That needs a data-plane role, such as `Storage Blob Data
+Contributor`, on the backend container. Local plans need Entra auth once shared key access is turned off on the
+account.
 
 #### 2. Remaining Steps
 - New Devops build pipelines should be created, using the checked in `<pipeline>.yml` files.

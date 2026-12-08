@@ -49,6 +49,8 @@ terraform init -reconfigure \
 
 The state storage account lives in the "Anthony Nolan Subscription", not the per-environment subscription, so `subscription_id` must be set for the backend only. Do not set `ARM_SUBSCRIPTION_ID`, which would also override the provider's per-environment subscription. Requires `az login` first.
 
+This init reads the storage account key, so the signed-in user needs a role that can list the account's keys. If the user has a data-plane role (`Storage Blob Data Contributor`) on the container instead, or shared key access is turned off on the account, add `-backend-config="use_azuread_auth=true"` to use Entra auth for the backend.
+
 ### 2. Select the workspace for the chosen environment
 
 ```bash
