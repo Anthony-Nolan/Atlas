@@ -508,6 +508,8 @@ public class ParallelMatchPredictionRepository : IParallelMatchPredictionReposit
                 // happens moments after CreateRun, so the run is expected to be Running; the guard is defensive against a
                 // late/retried call clobbering a run the finaliser has already taken to a terminal state. Status/StatusDateUtc
                 // are deliberately not touched — the run must stay Running for the finaliser to pick it up.
+                // Running with IsSuccessful false is also how the finaliser tells a dispatch failure from a batch failure, so no
+                // other write may leave a run in that state (see the dispatch-failure remarks of ParallelMatchPredictionRunStatus).
                 var runsUpdated = await context.ParallelMatchPredictionRuns
                     .Where(r => r.Id == runId
                              && r.Status == ParallelMatchPredictionRunStatus.Running

@@ -27,6 +27,9 @@ namespace Atlas.MatchPrediction.Data.Models;
 /// with <see cref="ParallelMatchPredictionRun.IsSuccessful"/> already <c>false</c> and every batch marked
 /// <see cref="ParallelMatchPredictionBatchStatus.Failed"/>; leaving it Running with no outstanding batches makes it
 /// immediately eligible for the finaliser, which transitions it to <see cref="FailedDuringBatchProcessing"/>.
+/// No other write leaves a run <see cref="Running"/> with <see cref="ParallelMatchPredictionRun.IsSuccessful"/>
+/// <c>false</c>, and this must stay true: the finaliser reads that pair as a dispatch failure, and reports the
+/// dispatch stage, not the batch processing stage, in the failed completion event.
 /// </para>
 /// </remarks>
 public enum ParallelMatchPredictionRunStatus
