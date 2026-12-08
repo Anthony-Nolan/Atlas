@@ -57,6 +57,9 @@ namespace Atlas.SearchTracking.Data.Migrations
                     b.Property<string>("MatchPrediction_FailureInfo_Message")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("MatchPrediction_FailureInfo_Stage")
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<string>("MatchPrediction_FailureInfo_Type")
                         .HasColumnType("nvarchar(50)");
 
@@ -71,6 +74,9 @@ namespace Atlas.SearchTracking.Data.Migrations
 
                     b.Property<string>("MatchingAlgorithm_FailureInfo_Message")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("MatchingAlgorithm_FailureInfo_Stage")
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<string>("MatchingAlgorithm_FailureInfo_Type")
                         .HasColumnType("nvarchar(50)");
@@ -165,6 +171,9 @@ namespace Atlas.SearchTracking.Data.Migrations
                     b.Property<string>("FailureInfo_Message")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("FailureInfo_Stage")
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<string>("FailureInfo_Type")
                         .HasColumnType("nvarchar(50)");
 
@@ -237,6 +246,9 @@ namespace Atlas.SearchTracking.Data.Migrations
 
                     b.Property<string>("FailureInfo_Message")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("FailureInfo_Stage")
+                        .HasColumnType("nvarchar(50)");
 
                     b.Property<string>("FailureInfo_Type")
                         .HasColumnType("nvarchar(50)");

@@ -61,4 +61,5 @@ Due to the size and complexity of the project, the README has been split into va
   - [Matching - Transient](Atlas.MatchingAlgorithm.Data/CHANGELOG_Data.md)
   - [Match Prediction](Atlas.MatchPrediction.Data/CHANGELOG_Data.md)
   - [Repeat Search](Atlas.RepeatSearch.Data/CHANGELOG_Data.md)
+  - [Search Tracking](Atlas.SearchTracking.Data/CHANGELOG_Data.md)
   - [Donors](Atlas.DonorImport.Data/CHANGELOG_Data.md)

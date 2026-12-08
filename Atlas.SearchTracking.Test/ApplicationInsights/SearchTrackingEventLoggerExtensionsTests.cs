@@ -103,6 +103,7 @@ public class SearchTrackingEventLoggerExtensionsTests
             "CompletionTimeUtc",
             "CompletionDetails.IsSuccessful",
             "CompletionDetails.FailureInfo.Type",
+            "CompletionDetails.FailureInfo.Stage",
             "CompletionDetails.TotalAttemptsNumber",
             "CompletionDetails.NumberOfResults",
             "CompletionDetails.RepeatSearchResultsDetails.AddedResultCount",
@@ -139,5 +140,57 @@ public class SearchTrackingEventLoggerExtensionsTests
 
         sentProperties.Should().ContainKey("CompletionDetails.FailureInfo.Type")
             .And.NotContainKeys("CompletionDetails.FailureInfo.Message", "CompletionDetails.FailureInfo.ExceptionStacktrace");
+    }
+
+    [Test]
+    public void SendSearchTrackingEvent_SendsMatchingAlgorithmFailureStageAsName()
+    {
+        var completedEvent = fixture.Create<MatchingAlgorithmCompletedEvent>();
+        var failureInfo = completedEvent.CompletionDetails.FailureInfo!;
+
+        logger.SendSearchTrackingEvent(completedEvent, SearchTrackingEventType.MatchingAlgorithmCompleted);
+
+        sentProperties.Should().Contain("CompletionDetails.FailureInfo.Stage", failureInfo.Stage!.Value.ToString())
+            .And.Contain("CompletionDetails.FailureInfo.Type", failureInfo.Type!.Value.ToString());
+    }
+
+    [Test]
+    public void SendSearchTrackingEvent_SendsMatchPredictionFailureStageAsName()
+    {
+        var completedEvent = fixture.Create<MatchPredictionCompletedEvent>();
+        var failureInfo = completedEvent.CompletionDetails.FailureInfo!;
+
+        logger.SendSearchTrackingEvent(completedEvent, SearchTrackingEventType.MatchPredictionCompleted);
+
+        sentProperties.Should().Contain("CompletionDetails.FailureInfo.Stage", failureInfo.Stage!.Value.ToString())
+            .And.Contain("CompletionDetails.FailureInfo.Type", failureInfo.Type!.Value.ToString());
+    }
+
+    [Test]
+    public void SendSearchTrackingEvent_SendsNoFailureMessageOrStacktraceInAnyMatchingAlgorithmProperty()
+    {
+        var completedEvent = fixture.Create<MatchingAlgorithmCompletedEvent>();
+        var failureInfo = completedEvent.CompletionDetails.FailureInfo!;
+
+        logger.SendSearchTrackingEvent(completedEvent, SearchTrackingEventType.MatchingAlgorithmCompleted);
+
+        sentProperties.Should().ContainKey("CompletionDetails.FailureInfo.Stage");
+        sentProperties!.Values.Should()
+            .NotContain(value => value.Contains(failureInfo.Message!) || value.Contains(failureInfo.ExceptionStacktrace!));
+        sentProperties.Keys.Should().NotContain(key => key.EndsWith(".Message") || key.EndsWith(".ExceptionStacktrace"));
+    }
+
+    [Test]
+    public void SendSearchTrackingEvent_SendsNoFailureMessageOrStacktraceInAnyMatchPredictionProperty()
+    {
+        var completedEvent = fixture.Create<MatchPredictionCompletedEvent>();
+        var failureInfo = completedEvent.CompletionDetails.FailureInfo!;
+
+        logger.SendSearchTrackingEvent(completedEvent, SearchTrackingEventType.MatchPredictionCompleted);
+
+        sentProperties.Should().ContainKey("CompletionDetails.FailureInfo.Stage");
+        sentProperties!.Values.Should()
+            .NotContain(value => value.Contains(failureInfo.Message!) || value.Contains(failureInfo.ExceptionStacktrace!));
+        sentProperties.Keys.Should().NotContain(key => key.EndsWith(".Message") || key.EndsWith(".ExceptionStacktrace"));
     }
 }

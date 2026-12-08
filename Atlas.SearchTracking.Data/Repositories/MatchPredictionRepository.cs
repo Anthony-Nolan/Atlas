@@ -58,6 +58,7 @@ namespace Atlas.SearchTracking.Data.Repositories
             matchPrediction.FailureInfo_Message = completionDetails.FailureInfo?.Message;
             matchPrediction.FailureInfo_ExceptionStacktrace = completionDetails.FailureInfo?.ExceptionStacktrace;
             matchPrediction.FailureInfo_Type = completionDetails.FailureInfo?.Type;
+            matchPrediction.FailureInfo_Stage = completionDetails.FailureInfo?.Stage;
             await context.SaveChangesAsync();
         }
 

@@ -31,6 +31,7 @@ namespace Atlas.SearchTracking.Common.Models
         [PatientInformation]
         public string? ExceptionStacktrace { get; set; }
         public MatchingAlgorithmFailureType? Type { get; set; }
+        public MatchingAlgorithmFailureStage? Stage { get; set; }
     }
 
     public class MatchingAlgorithmRepeatSearchResultsDetails

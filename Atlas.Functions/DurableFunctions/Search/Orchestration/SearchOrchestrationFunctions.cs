@@ -73,7 +73,8 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
             if (notification.SearchRequest?.ParallelMatchPrediction == true)
             {
                 await SendMatchPredictionProcessInitiated(context, new MatchPredictionProcessInitiatedParameters { SearchIdentifier = trackingSearchIdentifier, OriginalSearchIdentifier = originalSearchIdentifier, InitiationTimeUtc = orchestrationStartTime, IsParallelMatchPrediction = true, IsPrecomputedMatchPrediction = notification.SearchRequest?.UsePrecomputedGenotypeSets == true });
-                await PrepareAndDispatchParallelMatchPredictionBatches(context, notification, requestInfo, orchestrationStartTime);
+                await PrepareAndDispatchParallelMatchPredictionBatches(
+                    context, notification, requestInfo, orchestrationStartTime, trackingSearchIdentifier, originalSearchIdentifier);
                 return new SearchOrchestrationOutput { MatchingDonorCount = notification.NumberOfResults ?? -1 };
             }
 
@@ -117,12 +118,7 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
             {
                 // Exceptions wrapped in HandledOrchestrationException have already been handled and failure notifications sent.
                 // Re-throw so the function is tracked as a failure.
-                matchPredictionFailureInfo = new MatchPredictionFailureInfo
-                {
-                    Type = MatchPredictionFailureType.OrchestrationError,
-                    ExceptionStacktrace = e.ToString(),
-                    Message = e.Message
-                };
+                matchPredictionFailureInfo = OrchestrationFailureInfo(e);
 
                 throw;
             }
@@ -132,20 +128,23 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
                 {
                     logger.SendException(e, LogLevel.Error, new Dictionary<string, string>
                     {
-                        { "Stage", "Orchestrator" },
+                        { "Stage", MatchPredictionFailureStage.Orchestrator.ToString() },
                         { "SearchRequestId", requestInfo.SearchRequestId }
                     });
                 }
 
-                // An unexpected exception occurred in the orchestration code itself — send a failure notification
-                await SendFailureNotification(context, requestInfo, "Orchestrator");
-
+                // Set before the failure notification: if the notification fails too, the completed event in `finally` still has the
+                // failure. A failed notification in RunStageAndHandleFailures also comes here, as an unexpected exception.
                 matchPredictionFailureInfo = new MatchPredictionFailureInfo
                 {
                     Type = MatchPredictionFailureType.UnexpectedError,
+                    Stage = MatchPredictionFailureStage.Orchestrator,
                     ExceptionStacktrace = e.ToString(),
                     Message = e.Message
                 };
+
+                // An unexpected exception occurred in the orchestration code itself — send a failure notification
+                await SendFailureNotification(context, requestInfo, MatchPredictionFailureStage.Orchestrator.ToString());
 
                 throw;
             }
@@ -202,7 +201,8 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
             if (notification.SearchRequest?.ParallelMatchPrediction == true)
             {
                 await SendMatchPredictionProcessInitiated(context, new MatchPredictionProcessInitiatedParameters { SearchIdentifier = trackingSearchIdentifier, OriginalSearchIdentifier = originalSearchIdentifier, InitiationTimeUtc = orchestrationStartTime, IsParallelMatchPrediction = true, IsPrecomputedMatchPrediction = notification.SearchRequest?.UsePrecomputedGenotypeSets == true });
-                await PrepareAndDispatchParallelMatchPredictionBatches(context, notification, requestInfo, orchestrationStartTime);
+                await PrepareAndDispatchParallelMatchPredictionBatches(
+                    context, notification, requestInfo, orchestrationStartTime, trackingSearchIdentifier, originalSearchIdentifier);
                 return new SearchOrchestrationOutput { MatchingDonorCount = notification.NumberOfResults ?? -1 };
             }
 
@@ -246,12 +246,7 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
             {
                 // Exceptions wrapped in HandledOrchestrationException have already been handled and failure notifications sent.
                 // Re-throw so the function is tracked as a failure.
-                matchPredictionFailureInfo = new MatchPredictionFailureInfo
-                {
-                    Type = MatchPredictionFailureType.OrchestrationError,
-                    ExceptionStacktrace = e.ToString(),
-                    Message = e.Message
-                };
+                matchPredictionFailureInfo = OrchestrationFailureInfo(e);
 
                 throw;
             }
@@ -261,20 +256,23 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
                 {
                     logger.SendException(e, LogLevel.Error, new Dictionary<string, string>
                     {
-                        { "Stage", "Orchestrator" },
+                        { "Stage", MatchPredictionFailureStage.Orchestrator.ToString() },
                         { "SearchRequestId", requestInfo.SearchRequestId }
                     });
                 }
 
-                // An unexpected exception occurred in the orchestration code itself — send a failure notification
-                await SendFailureNotification(context, requestInfo, "Orchestrator");
-
+                // Set before the failure notification: if the notification fails too, the completed event in `finally` still has the
+                // failure. A failed notification in RunStageAndHandleFailures also comes here, as an unexpected exception.
                 matchPredictionFailureInfo = new MatchPredictionFailureInfo
                 {
                     Type = MatchPredictionFailureType.UnexpectedError,
+                    Stage = MatchPredictionFailureStage.Orchestrator,
                     ExceptionStacktrace = e.ToString(),
                     Message = e.Message
                 };
+
+                // An unexpected exception occurred in the orchestration code itself — send a failure notification
+                await SendFailureNotification(context, requestInfo, MatchPredictionFailureStage.Orchestrator.ToString());
 
                 throw;
             }
@@ -296,21 +294,43 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
             TaskOrchestrationContext context,
             MatchingResultsNotification notification,
             SearchRequestIdentifiers requestInfo,
-            DateTime orchestrationStartTime)
+            DateTime orchestrationStartTime,
+            Guid trackingSearchIdentifier,
+            Guid? originalSearchIdentifier)
         {
-            await RunStageAndHandleFailures(
-                async () => await context.CallActivityAsync(
-                    nameof(SearchActivityFunctions.PrepareAndDispatchParallelMatchPredictionBatches),
-                    new PrepareAndDispatchParallelMatchPredictionBatchesParameters
-                    {
-                        MatchingResultsNotification = notification,
-                        SearchInitiatedTimeUtc = orchestrationStartTime,
-                    },
-                    RetryOptions),
-                context,
-                requestInfo,
-                nameof(SearchActivityFunctions.PrepareAndDispatchParallelMatchPredictionBatches)
-            );
+            try
+            {
+                await RunStageAndHandleFailures(
+                    async () => await context.CallActivityAsync(
+                        nameof(SearchActivityFunctions.PrepareAndDispatchParallelMatchPredictionBatches),
+                        new PrepareAndDispatchParallelMatchPredictionBatchesParameters
+                        {
+                            MatchingResultsNotification = notification,
+                            SearchInitiatedTimeUtc = orchestrationStartTime,
+                        },
+                        RetryOptions),
+                    context,
+                    requestInfo,
+                    MatchPredictionFailureStage.PrepareAndDispatchParallelMatchPredictionBatches
+                );
+            }
+            catch (HandledOrchestrationException e)
+            {
+                // The aggregator sends the completion event only for a run that it finalises or abandons. A dispatch that failed
+                // before it created its run has none, so the orchestrator sends the event here. If the run was created, the run
+                // is abandoned later, and Search Tracking keeps that later completion event.
+                await SendMatchPredictionProcessCompleted(context, new MatchPredictionProcessCompletedParameters
+                {
+                    SearchIdentifier = trackingSearchIdentifier,
+                    OriginalSearchIdentifier = originalSearchIdentifier,
+                    IsSuccessful = false,
+                    FailureInfo = OrchestrationFailureInfo(e),
+                    DonorsPerBatch = null,
+                    TotalNumberOfBatches = null
+                });
+
+                throw;
+            }
 
             context.SetCustomStatus(new OrchestrationStatus
             {
@@ -332,7 +352,7 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
                     ),
                 context,
                 requestInfo,
-                nameof(SearchActivityFunctions.PrepareMatchPredictionBatches)
+                MatchPredictionFailureStage.PrepareMatchPredictionBatches
             );
 
             context.SetCustomStatus(new OrchestrationStatus
@@ -367,7 +387,7 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
                         async () => await Task.WhenAll(matchPredictionTasks),
                         context,
                         requestInfo,
-                        nameof(RunMatchPredictionAlgorithm)
+                        MatchPredictionFailureStage.RunMatchPredictionAlgorithm
                     ))
                     .SelectMany(x => x));
             }
@@ -420,7 +440,7 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
                     RetryOptions),
                 context,
                 requestInfo,
-                nameof(PersistSearchResults)
+                MatchPredictionFailureStage.PersistSearchResults
             );
 
             context.SetCustomStatus(new OrchestrationStatus
@@ -434,18 +454,18 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
             Func<Task> runStage,
             TaskOrchestrationContext context,
             SearchRequestIdentifiers requestInfo,
-            string stageReached) =>
+            MatchPredictionFailureStage stage) =>
             await RunStageAndHandleFailures(async () =>
             {
                 await runStage();
                 return true;
-            }, context, requestInfo, stageReached);
+            }, context, requestInfo, stage);
 
         private async Task<T> RunStageAndHandleFailures<T>(
             Func<Task<T>> runStage,
             TaskOrchestrationContext context,
             SearchRequestIdentifiers requestInfo,
-            string stageReached)
+            MatchPredictionFailureStage stage)
         {
             try
             {
@@ -457,14 +477,23 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
                 {
                     logger.SendException(e, LogLevel.Error, new Dictionary<string, string>
                     {
-                        { "Stage", stageReached },
+                        { "Stage", stage.ToString() },
                         { "SearchRequestId", requestInfo.SearchRequestId }
                     });
                 }
-                await SendFailureNotification(context, requestInfo, stageReached);
-                throw new HandledOrchestrationException(e);
+                await SendFailureNotification(context, requestInfo, stage.ToString());
+                throw new HandledOrchestrationException(e, stage);
             }
         }
+
+        private static MatchPredictionFailureInfo OrchestrationFailureInfo(HandledOrchestrationException e) =>
+            new()
+            {
+                Type = MatchPredictionFailureType.OrchestrationError,
+                Stage = e.Stage,
+                Message = e.Message,
+                ExceptionStacktrace = e.ToString()
+            };
 
         private static async Task SendFailureNotification(
             TaskOrchestrationContext context,

@@ -68,9 +68,6 @@ public class ParallelMatchPredictionCompletionService : IParallelMatchPrediction
     private readonly int parallelMatchPredictionBatchSize;
 
     private const string ParallelMatchPredictionNotificationSource = "Atlas.Functions.ParallelMatchPrediction";
-    private const string MatchPredictionBatchProcessingStage = "MatchPredictionBatchProcessing";
-
-    private const string CompletionFailureStage = "MatchPredictionCompletion";
 
     private const string AbandonmentReason = "one or more batches did not return a result within the configured timeout.";
 
@@ -203,6 +200,7 @@ public class ParallelMatchPredictionCompletionService : IParallelMatchPrediction
                         FailureInfo: new MatchPredictionFailureInfo
                         {
                             Type = MatchPredictionFailureType.UnexpectedError,
+                            Stage = MatchPredictionFailureStage.MatchPredictionCompletion,
                             Message = failureMessage,
                             ExceptionStacktrace = exception.ToString(),
                         },
@@ -223,7 +221,7 @@ public class ParallelMatchPredictionCompletionService : IParallelMatchPrediction
                     {
                         SearchRequestId = run.SearchIdentifier.ToString(),
                         RepeatSearchRequestId = run.RepeatSearchIdentifier?.ToString(),
-                        StageReached = CompletionFailureStage,
+                        StageReached = MatchPredictionFailureStage.MatchPredictionCompletion.ToString(),
                         FailureDetail = callerFailureDetail,
                     }
                 )
@@ -300,6 +298,7 @@ public class ParallelMatchPredictionCompletionService : IParallelMatchPrediction
                 FailureInfo: new MatchPredictionFailureInfo
                 {
                     Type = MatchPredictionFailureType.Abandoned,
+                    Stage = MatchPredictionFailureStage.MatchPredictionBatchProcessing,
                     Message = failureMessage,
                 },
                 DonorsPerBatch: parallelMatchPredictionBatchSize,
@@ -312,7 +311,7 @@ public class ParallelMatchPredictionCompletionService : IParallelMatchPrediction
             {
                 SearchRequestId = header.SearchIdentifier.ToString(),
                 RepeatSearchRequestId = header.RepeatSearchIdentifier?.ToString(),
-                StageReached = MatchPredictionBatchProcessingStage,
+                StageReached = MatchPredictionFailureStage.MatchPredictionBatchProcessing.ToString(),
                 FailureDetail = failureMessage,
             }
         );
@@ -390,6 +389,7 @@ public class ParallelMatchPredictionCompletionService : IParallelMatchPrediction
                 FailureInfo: new MatchPredictionFailureInfo
                 {
                     Type = MatchPredictionFailureType.BatchWorkerFailure,
+                    Stage = FailedRunStage(run),
                     Message = failureMessage,
                     ExceptionStacktrace = exceptionDetails,
                 },
@@ -413,7 +413,7 @@ public class ParallelMatchPredictionCompletionService : IParallelMatchPrediction
             {
                 SearchRequestId = run.SearchIdentifier.ToString(),
                 RepeatSearchRequestId = run.RepeatSearchIdentifier?.ToString(),
-                StageReached = MatchPredictionBatchProcessingStage,
+                StageReached = MatchPredictionFailureStage.MatchPredictionBatchProcessing.ToString(),
                 FailureDetail = failureDetail,
             }
         );
@@ -435,6 +435,17 @@ public class ParallelMatchPredictionCompletionService : IParallelMatchPrediction
 
         await repository.MarkRunFailed(runId, DateTime.UtcNow);
     }
+
+    /// <summary>
+    /// Only a dispatch failure leaves a run <see cref="ParallelMatchPredictionRunStatus.Running"/> with
+    /// <see cref="ParallelMatchPredictionRun.IsSuccessful"/> <c>false</c> (see <see cref="ParallelMatchPredictionRunStatus"/>):
+    /// the batch messages were not published, so the failed stage is the dispatch, not the batch processing on the worker.
+    /// The caller still gets <c>MatchPredictionBatchProcessing</c> as the stage reached.
+    /// </summary>
+    private static MatchPredictionFailureStage FailedRunStage(ParallelMatchPredictionRun run) =>
+        run.Status == ParallelMatchPredictionRunStatus.Running && run.IsSuccessful == false
+            ? MatchPredictionFailureStage.PrepareAndDispatchParallelMatchPredictionBatches
+            : MatchPredictionFailureStage.MatchPredictionBatchProcessing;
 
     private async Task CompleteSuccessfulRun(
         int runId,
