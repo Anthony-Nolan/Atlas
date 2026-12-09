@@ -11,7 +11,7 @@ namespace Atlas.MatchingAlgorithm.Clients.AzureManagement.Extensions
         private const string StandardTier = "Standard";
         private const string PremiumTier = "Premium";
         
-        // Used for "Serverless" tier
+        // Used for the serverless and the provisioned General Purpose tiers
         private const string GeneralPurposeTier = "GeneralPurpose";
 
         private const int NoAutoPauseDuration = -1;
@@ -107,6 +107,23 @@ namespace Atlas.MatchingAlgorithm.Clients.AzureManagement.Extensions
                     tier = GeneralPurposeTier;
                     name = databaseSize.ToString();
                     autoPause = autoPauseDuration ?? NoAutoPauseDuration;
+                    break;
+                case AzureDatabaseSize.GP_Gen5_2:
+                case AzureDatabaseSize.GP_Gen5_4:
+                case AzureDatabaseSize.GP_Gen5_6:
+                case AzureDatabaseSize.GP_Gen5_8:
+                case AzureDatabaseSize.GP_Gen5_10:
+                case AzureDatabaseSize.GP_Gen5_12:
+                case AzureDatabaseSize.GP_Gen5_14:
+                case AzureDatabaseSize.GP_Gen5_16:
+                case AzureDatabaseSize.GP_Gen5_18:
+                case AzureDatabaseSize.GP_Gen5_20:
+                case AzureDatabaseSize.GP_Gen5_24:
+                case AzureDatabaseSize.GP_Gen5_32:
+                case AzureDatabaseSize.GP_Gen5_40:
+                    // Only serverless compute can auto-pause, so no auto-pause delay is sent for provisioned compute.
+                    tier = GeneralPurposeTier;
+                    name = databaseSize.ToString();
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(databaseSize), databaseSize, null);
