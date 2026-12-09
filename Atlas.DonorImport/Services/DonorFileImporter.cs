@@ -126,13 +126,6 @@ namespace Atlas.DonorImport.Services
                 }
 
                 await donorImportFileHistoryService.RegisterSuccessfulDonorImport(file);
-                donorImportEvents.SendFileCompleted(
-                    file.FileLocation,
-                    file.UploadTime,
-                    lazyFile.RegistryCodes,
-                    importedDonorCount: donorUpdatesToSkip + importedDonorCount,
-                    failedDonorCount: earlierFailedDonorCount + invalidDonors.Count,
-                    duration: timeProvider.GetUtcNow().UtcDateTime - importBegin);
 
                 logger.SendTrace(
                     $"Donor Import for file '{file.FileLocation}' complete. Imported {importedDonorCount} donor(s). Failed to import {invalidDonors.Count} donor(s).",
@@ -140,8 +133,17 @@ namespace Atlas.DonorImport.Services
                     invalidDonors.Count == 0
                         ? null
                         : new Dictionary<string, string> { { "FailedDonorIds", $"[{invalidDonors.Select(d => d.DonorUpdate.RecordId).StringJoin(", ")}]" } });
-                
+
                 await donorImportMessageSender.SendSuccessMessage(file.FileLocation, importedDonorCount, invalidDonors);
+
+                // Sent last: if the success message fails, the file is retried or dead-lettered, and only that outcome sends an event.
+                donorImportEvents.SendFileCompleted(
+                    file.FileLocation,
+                    file.UploadTime,
+                    lazyFile.RegistryCodes,
+                    importedDonorCount: donorUpdatesToSkip + importedDonorCount,
+                    failedDonorCount: earlierFailedDonorCount + invalidDonors.Count,
+                    duration: timeProvider.GetUtcNow().UtcDateTime - importBegin);
             }
             catch (EmptyDonorFileException e)
             {

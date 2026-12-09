@@ -230,6 +230,20 @@ internal class DonorFileImporterTests
     }
 
     [Test]
+    public async Task ImportDonorFile_WhenSuccessMessageFails_RethrowsAndSendsNoCompletedEvent()
+    {
+        var file = DonorImportFileBuilder.NewWithoutContents.Build();
+        var exception = new InvalidOperationException(fixture.Create<string>());
+        SetUpDonorsInFile(file, skippedDonorCount: 0, validDonorCount: fixture.Create<int>(), invalidDonorCount: fixture.Create<int>());
+        donorImportMessageSender.SendSuccessMessage(default, default, default).ThrowsAsyncForAnyArgs(exception);
+
+        var act = () => donorFileImporter.ImportDonorFile(file);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(exception);
+        donorImportEvents.DidNotReceiveWithAnyArgs().SendFileCompleted(default, default, default, default, default, default);
+    }
+
+    [Test]
     public async Task HandleDeadLetteredFile_SendsDeadLetteredFailureMessageAndFailedEvent()
     {
         var fileLocation = fixture.Create<string>();
