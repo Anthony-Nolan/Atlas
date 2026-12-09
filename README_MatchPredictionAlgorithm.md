@@ -628,9 +628,6 @@ The following settings require real values to run locally:
 
 ```json 
 {
-  "ApplicationInsights": {
-    "InstrumentationKey": "override-this"
-  },
   "MessagingServiceBus": {
     "ConnectionString": "override-this"
   },
@@ -640,6 +637,7 @@ The following settings require real values to run locally:
 }
 ```
 All other settings have safe defaults for local development (Azurite for storage, local SQL Server for the database).
+The worker sends no telemetry locally unless you set `ApplicationInsights:ConnectionString` to the connection string of an Application Insights resource.
 
 The Worker also connects to the matching algorithm's databases, to read and store precomputed donor genotype sets (see
 [Precomputed donor genotype sets](#precomputed-donor-genotype-sets-search)): `ConnectionStrings:MatchingPersistentSql`
