@@ -414,7 +414,7 @@ variable "MATCHING_DATABASE_TRANSIENT_TIMEOUT" {
 variable "MATCHING_DATA_REFRESH_DB_AUTO_PAUSE_ACTIVE" {
   type        = number
   default     = -1
-  description = "The 'auto-pause' duration for the active matching database, in minutes. Only relevant for serverless database tier - will be ignored for other tiers. -1 = auto-pause disabled. Minimum 60."
+  description = "The 'auto-pause' duration for the active matching database, in minutes. Only relevant for serverless database tier - will be ignored for other tiers, including provisioned General Purpose (GP_Gen5_*). -1 = auto-pause disabled. Minimum 60."
 }
 
 variable "MATCHING_DATA_REFRESH_DB_AUTO_PAUSE_DORMANT" {
@@ -426,7 +426,7 @@ variable "MATCHING_DATA_REFRESH_DB_AUTO_PAUSE_DORMANT" {
 variable "MATCHING_DATA_REFRESH_DB_SIZE_ACTIVE" {
   type        = string
   default     = "S4"
-  description = "Size of Azure Database used for active matching database. Allowed values according to the Azure DTU/GeneralPurpose Serverless model service tiers."
+  description = "Size of Azure Database used for active matching database. Allowed values according to the Azure DTU/GeneralPurpose (serverless GP_S_Gen5_*, or provisioned GP_Gen5_*) model service tiers. Provisioned is recommended for an active database that is busy every day; serverless for one that is idle most of the time, as it can auto-pause."
 
   validation {
     condition     = contains(keys(local.matching_database_tier_max_size_gb), var.MATCHING_DATA_REFRESH_DB_SIZE_ACTIVE)
@@ -437,7 +437,7 @@ variable "MATCHING_DATA_REFRESH_DB_SIZE_ACTIVE" {
 variable "MATCHING_DATA_REFRESH_DB_SIZE_DORMANT" {
   type        = string
   default     = "S0"
-  description = "Size of Azure Database used for dormant matching database. Allowed values according to the Azure DTU/GeneralPurpose Serverless model service tiers."
+  description = "Size of Azure Database used for dormant matching database. Allowed values according to the Azure DTU/GeneralPurpose (serverless GP_S_Gen5_*, or provisioned GP_Gen5_*) model service tiers. Serverless is recommended, as it can auto-pause."
 
   validation {
     condition     = contains(keys(local.matching_database_tier_max_size_gb), var.MATCHING_DATA_REFRESH_DB_SIZE_DORMANT)

@@ -515,6 +515,8 @@ does steps 2 to 4.
      - S0 to S2: 250. S3 to S12, and P1 to P6: 1024. P11 and P15: 4096.
      - GP_S_Gen5_1: 512. GP_S_Gen5_2 to GP_S_Gen5_6: 1024. GP_S_Gen5_8 and GP_S_Gen5_10: 2048.
        GP_S_Gen5_12 to GP_S_Gen5_20: 3072. GP_S_Gen5_24 to GP_S_Gen5_40: 4096.
+     - GP_Gen5_2 and GP_Gen5_4: 1024. GP_Gen5_6: 1536. GP_Gen5_8 and GP_Gen5_10: 2048. GP_Gen5_12 to GP_Gen5_20: 3072.
+       GP_Gen5_24 to GP_Gen5_40: 4096.
    - A paused refresh (see [the paused data refresh](README_Support.md#the-paused-data-refresh)) scales the refreshing
      database down to the dormant tier too, also at the first refresh. The database keeps its sets and the staging data
      of stage 65. If Azure refuses the scale-down, for example because the dormant tier is too small, the teardown
