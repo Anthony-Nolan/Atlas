@@ -6,6 +6,7 @@ using Atlas.Client.Models.SupportMessages;
 using Atlas.Common.ApplicationInsights;
 using Atlas.Common.Notifications;
 using Atlas.Common.Utils.Extensions;
+using Atlas.DonorImport.ApplicationInsights;
 using Atlas.DonorImport.Exceptions;
 using Atlas.DonorImport.ExternalInterface.Models;
 using Atlas.DonorImport.ExternalInterface.Settings;
@@ -18,6 +19,14 @@ namespace Atlas.DonorImport.Services
     public interface IDonorFileImporter
     {
         Task ImportDonorFile(DonorImportFile file);
+
+        /// <summary>
+        /// For a file whose import message went to the dead-letter queue: sends the failure result message, and the failed event with the
+        /// category of an internal error. A bad file never goes there, because its import completes the message.
+        /// </summary>
+        /// <param name="fileLocation">The blob path of the file.</param>
+        /// <param name="uploadTime">The upload time of the file, as <see cref="DonorImportFile.UploadTime"/> has it.</param>
+        Task HandleDeadLetteredFile(string fileLocation, DateTime uploadTime);
     }
 
     internal class DonorFileImporter : IDonorFileImporter
@@ -33,6 +42,8 @@ namespace Atlas.DonorImport.Services
         private readonly IAtlasLogger logger;
         private readonly IDonorImportMessageSender donorImportMessageSender;
         private readonly DonorImportSettings settings;
+        private readonly IDonorImportEvents donorImportEvents;
+        private readonly TimeProvider timeProvider;
 
         public DonorFileImporter(
             IDonorImportFileParser fileParser,
@@ -44,7 +55,9 @@ namespace Atlas.DonorImport.Services
             DonorImportLoggingContext loggingContext,
             IDonorImportLogger<DonorImportLoggingContext> logger,
             IDonorImportMessageSender donorImportMessageSender,
-            DonorImportSettings settings)
+            DonorImportSettings settings,
+            IDonorImportEvents donorImportEvents,
+            TimeProvider timeProvider)
         {
             this.fileParser = fileParser;
             this.donorRecordChangeApplier = donorRecordChangeApplier;
@@ -56,10 +69,13 @@ namespace Atlas.DonorImport.Services
             this.logger = logger;
             this.donorImportMessageSender = donorImportMessageSender;
             this.settings = settings;
+            this.donorImportEvents = donorImportEvents;
+            this.timeProvider = timeProvider;
         }
 
         public async Task ImportDonorFile(DonorImportFile file)
         {
+            var attemptStart = timeProvider.GetUtcNow().UtcDateTime;
             loggingContext.Filename = file.FileLocation;
             logger.SendTrace($"Beginning Donor Import for file '{file.FileLocation}'.");
 
@@ -72,6 +88,10 @@ namespace Atlas.DonorImport.Services
             {
                 var importRecord = await donorImportFileHistoryService.RegisterStartOfDonorImport(file);
                 donorUpdatesToSkip = importRecord?.ImportedDonorsCount ?? 0;
+                // A retry continues the counts and the start time of the history row, so the event describes the whole file.
+                // SQL writes ImportBegin in UTC (GETUTCDATE()), so it can be subtracted from the UTC time now.
+                var earlierFailedDonorCount = importRecord?.FailedDonorCount ?? 0;
+                var importBegin = importRecord?.ImportBegin ?? attemptStart;
 
                 if (donorUpdatesToSkip > 0)
                 {
@@ -86,7 +106,7 @@ namespace Atlas.DonorImport.Services
                 if (updateMode == UpdateMode.Full && !settings.AllowFullModeImport)
                 {
                     const string message = "Importing donors with Full mode is not allowed when allowFullModeImport is false.";
-                    await FailImportAndNotify(file, message, $"Donor file: {file.FileLocation}");
+                    await FailImportAndNotify(file, message, $"Donor file: {file.FileLocation}", DonorImportBadFileType.FullModeNotAllowed);
                     return;
                 }
 
@@ -113,21 +133,30 @@ namespace Atlas.DonorImport.Services
                     invalidDonors.Count == 0
                         ? null
                         : new Dictionary<string, string> { { "FailedDonorIds", $"[{invalidDonors.Select(d => d.DonorUpdate.RecordId).StringJoin(", ")}]" } });
-                
+
                 await donorImportMessageSender.SendSuccessMessage(file.FileLocation, importedDonorCount, invalidDonors);
+
+                // Sent last: if the success message fails, the file is retried or dead-lettered, and only that outcome sends an event.
+                donorImportEvents.SendFileCompleted(
+                    file.FileLocation,
+                    file.UploadTime,
+                    lazyFile.RegistryCodes,
+                    importedDonorCount: donorUpdatesToSkip + importedDonorCount,
+                    failedDonorCount: earlierFailedDonorCount + invalidDonors.Count,
+                    duration: timeProvider.GetUtcNow().UtcDateTime - importBegin);
             }
             catch (EmptyDonorFileException e)
             {
                 const string summary = "Donor file was present but it was empty.";
-                await FailImportAndNotify(file, summary, $"Donor file: {file.FileLocation}");
+                await FailImportAndNotify(file, summary, $"Donor file: {file.FileLocation}", DonorImportBadFileType.EmptyFile);
             }
             catch (MalformedDonorFileException e)
             {
-                await FailImportAndNotify(file, e.Message, e.StackTrace);
+                await FailImportAndNotify(file, e.Message, e.StackTrace, DonorImportBadFileType.MalformedFile);
             }
             catch (DonorFormatException e)
             {
-                await FailImportAndNotify(file, e.Message, e.InnerException?.Message);
+                await FailImportAndNotify(file, e.Message, e.InnerException?.Message, DonorImportBadFileType.DonorFormatError);
             }
             catch (DuplicateDonorFileImportException e)
             {
@@ -137,11 +166,11 @@ namespace Atlas.DonorImport.Services
             }
             catch (DuplicateDonorException e)
             {
-                await FailImportAndNotify(file, e.Message, e.InnerException?.Message);
+                await FailImportAndNotify(file, e.Message, e.InnerException?.Message, DonorImportBadFileType.DuplicateDonor);
             }
             catch (DonorNotFoundException e)
             {
-                await FailImportAndNotify(file, e.Message, e.InnerException?.Message); 
+                await FailImportAndNotify(file, e.Message, e.InnerException?.Message, DonorImportBadFileType.DonorNotFound);
             }
             catch (Exception e)
             {
@@ -160,15 +189,23 @@ namespace Atlas.DonorImport.Services
             }
         }
 
-        private async Task FailImportAndNotify(DonorImportFile file, string message, string description)
+        public async Task HandleDeadLetteredFile(string fileLocation, DateTime uploadTime)
         {
-            await SendFailedImportMessage(file.FileLocation, message);
-            await RegisterImportAsPermenantlyFailed(file, message, description);
+            await donorImportMessageSender.SendFailureMessage(fileLocation, ImportFailureReason.RequestDeadlettered, string.Empty);
+            donorImportEvents.SendFileDeadLettered(fileLocation, uploadTime);
         }
 
-        private async Task RegisterImportAsPermenantlyFailed(DonorImportFile file, string message, string description)
+        private async Task FailImportAndNotify(DonorImportFile file, string message, string description, DonorImportBadFileType badFileType)
+        {
+            await SendFailedImportMessage(file.FileLocation, message);
+            await RegisterImportAsPermenantlyFailed(file, message, description, badFileType);
+        }
+
+        private async Task RegisterImportAsPermenantlyFailed(
+            DonorImportFile file, string message, string description, DonorImportBadFileType badFileType)
         {
             await donorImportFileHistoryService.RegisterFailedDonorImportWithPermanentError(file);
+            donorImportEvents.SendBadFileFailed(file.FileLocation, file.UploadTime, badFileType);
             logger.SendTrace(message, LogLevel.Warn);
             await notificationSender.SendAlert(message, description, Priority.Medium, nameof(ImportDonorFile));
         }

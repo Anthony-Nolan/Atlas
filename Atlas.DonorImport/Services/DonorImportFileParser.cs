@@ -26,6 +26,11 @@ namespace Atlas.DonorImport.Services
         public int ParsedDonorCount { get; }
         public string LastSuccessfullyParsedDonorCode { get; }
 
+        /// <summary>
+        /// The distinct registry codes of the donors parsed so far, in ordinal order. Empty and whitespace codes are left out.
+        /// </summary>
+        public IReadOnlyCollection<string> RegistryCodes { get; }
+
         IEnumerable<DonorUpdate> ReadLazyDonorUpdates();
         /// <summary>
         /// Reads and returns update mode from stream.
@@ -38,6 +43,7 @@ namespace Atlas.DonorImport.Services
     {
         private readonly Stream underlyingDataStream;
         private readonly JsonSerializer serializer;
+        private readonly SortedSet<string> registryCodes = new(StringComparer.Ordinal);
 
         private StreamReader streamReader;
         private JsonTextReader jsonReader;
@@ -52,6 +58,7 @@ namespace Atlas.DonorImport.Services
 
         public int ParsedDonorCount { get; private set; }
         public string LastSuccessfullyParsedDonorCode { get; private set; }
+        public IReadOnlyCollection<string> RegistryCodes => registryCodes;
 
         public UpdateMode ReadUpdateMode()
         {
@@ -151,6 +158,10 @@ namespace Atlas.DonorImport.Services
                                 //Record the successful parsing for diagnostics if subsequent records fail, before returning it to the caller.
                                 ParsedDonorCount++;
                                 LastSuccessfullyParsedDonorCode = donorOperation.RecordId;
+                                if (!string.IsNullOrWhiteSpace(donorOperation.RegistryCode))
+                                {
+                                    registryCodes.Add(donorOperation.RegistryCode);
+                                }
                                 if (donorOperation.Hla == null && donorOperation.ChangeType != ImportDonorChangeType.Delete)
                                 {
                                     throw new MalformedDonorFileException("Donor property HLA cannot be null.");
