@@ -418,8 +418,7 @@ Each decision appends one line to `SupportComments`, for example
 
 Application Insights events: `Data refresh paused for a manual decision`, `Data refresh paused again for a manual
 decision`, `Data refresh manual decision taken`, and `Data refresh resumed after a manual decision`
-(`customEvents | where name startswith "Data refresh"`). These events can be sampled: the worker sends them with adaptive
-sampling on, and the `samplingSettings` in `host.json` apply only to the Functions host. So the alert is the main signal.
+(`customEvents | where name startswith "Data refresh"`). Sampling does not drop these events.
 
 If the invocation stops during the scale-down, the record is not paused yet. The watchdog resumes it when the lease
 has expired and the grace period has passed (about 95 minutes at the default settings). Stage 30 scales the database up
@@ -595,6 +594,61 @@ platform event can also end the invocation. Stage 65 can continue after this:
 3. Stage 65 continues from its run. It does not build again. It sends the pending batches, and waits again.
 
 The workers and the timers continue while no invocation runs, so little work is lost.
+
+### Application Insights events
+
+The data refresh sends these custom events to Application Insights (`customEvents | where name startswith "Data refresh"`).
+Sampling does not drop them. They have no patient information.
+
+| Event | When | Properties | Metrics |
+|---|---|---|---|
+| `Data refresh stage started` | An attempt starts to run a stage, from scratch or as a continuation. | `DataRefreshRecordId`, `Stage`, `ExecutionMode` (`FromScratch` or `Continuation`) | None |
+| `Data refresh stage completed` | The completion of the stage is written to the record. | The same as `Data refresh stage started`. After a `Complete` decision: `DataRefreshRecordId`, `Stage` and `ManualDecision` instead. | `DurationMs`: the time of this attempt's run of the stage. None after a `Complete` decision. |
+| `Data refresh completed` | The record is closed, as successful or as failed. | `DataRefreshRecordId`, `Success` (`true` or `false`), `TargetDatabase` (`A` or `B`), `HlaNomenclatureVersion`, and for a failed refresh `FailureType` and `ExceptionType` | `DurationMs`: from the request of the refresh to its end |
+
+When the data refresh sends the events, and when not:
+
+- A stage that an earlier attempt completed, and that this attempt skips, sends no event.
+- The `MetadataDictionaryRefresh` stage includes the read of the HLA nomenclature version from WMDA.
+- A stage that does not complete sends no `Data refresh stage completed` event: a stage that fails, a run that stops
+  (a host shutdown or a lost lease), and stage 65 when it pauses for a manual decision. When
+  `DonorGenotypePrecomputation:Enabled` is `false`, stage 65 completes at once, and sends both events.
+- The `Complete` decision marks stage 65 as complete. The attempt that applies it sends `Data refresh stage completed`
+  for stage 65, with the property `ManualDecision` = `Complete`, and with no `ExecutionMode` and no `DurationMs`: no
+  attempt ran the stage to its end. Then it skips the stage.
+- The duration of a stage is the time of this attempt only. For a stage with the `ExecutionMode` `Continuation`, it does
+  not include the earlier attempts. The record does not keep the start time of a stage.
+- The duration of the refresh goes from `RefreshRequestedUtc` to `RefreshEndUtc` of the record. It includes all the
+  attempts and the pauses.
+- Each closed record normally has one `Data refresh completed` event. A cleanup in the short time between the end of a
+  run and the close of its record can give the record a second event. So, for the result of a record, use its last
+  event. An attempt that stops and continues later sends none: a host shutdown, a SQL error (the request is delivered
+  again), a lost lease, or a pause.
+- A failed refresh has no `HlaNomenclatureVersion` when it failed before it read the version.
+- The stage events and the event of a successful refresh have the `Info` level. The event of a failed refresh has the
+  `Warn` level. Each event also has the property `LogLevel`. When `ApplicationInsights:LogLevel` of the Data Refresh app
+  is above `Info`, the app does not send the stage events and the event of a successful refresh. Above `Warn`, it does
+  not send the event of a failed refresh either.
+
+| `FailureType` | What closed the record |
+|---|---|
+| `Error` | The refresh failed with an exception. `ExceptionType` has the name of the exception type, for example `InvalidOperationException`. The event does not have the message or the stack trace: see the trace `Data Refresh Failed`, which has the exception text. |
+| `ManualDecision` | The `Fail` decision for a paused refresh. See [The paused data refresh](#the-paused-data-refresh). |
+| `Cleanup` | `RunDataRefreshCleanup`, or the cleanup after a request goes to the dead-letter queue. See [(b) Manual cleanup](#b-manual-cleanup). |
+
+The last successful data refresh:
+
+```kusto
+customEvents
+| where name == "Data refresh completed"
+| where tostring(customDimensions.Success) == "true"
+| top 1 by timestamp desc
+| project timestamp,
+    DataRefreshRecordId = tostring(customDimensions.DataRefreshRecordId),
+    TargetDatabase = tostring(customDimensions.TargetDatabase),
+    HlaNomenclatureVersion = tostring(customDimensions.HlaNomenclatureVersion),
+    DurationHours = todouble(customMeasurements.DurationMs) / 3600000
+```
 
 
 ## Deployed version and release markers

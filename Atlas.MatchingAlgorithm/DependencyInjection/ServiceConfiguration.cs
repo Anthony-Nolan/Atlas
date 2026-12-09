@@ -13,6 +13,7 @@ using Atlas.DonorImport.ExternalInterface.DependencyInjection;
 using Atlas.DonorImport.Services.DonorUpdates;
 using Atlas.HlaMetadataDictionary.ExternalInterface.DependencyInjection;
 using Atlas.HlaMetadataDictionary.ExternalInterface.Settings;
+using Atlas.MatchingAlgorithm.ApplicationInsights;
 using Atlas.MatchingAlgorithm.ApplicationInsights.ContextAwareLogging;
 using Atlas.MatchingAlgorithm.Clients.AzureManagement;
 using Atlas.MatchingAlgorithm.Clients.ServiceBus;
@@ -49,6 +50,7 @@ using Atlas.MatchPrediction.ExternalInterface.DependencyInjection;
 using Atlas.MatchPrediction.Services.Precompute;
 using GenotypeImputationSettings = Atlas.MatchPrediction.ExternalInterface.Settings.GenotypeImputationSettings;
 using Atlas.MultipleAlleleCodeDictionary.Settings;
+using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -272,6 +274,8 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
             services.AddScoped<IDataRefreshWatchdog, DataRefreshWatchdog>();
             services.AddScoped<IDataRefreshServiceBusClient, DataRefreshServiceBusClient>();
             services.AddScoped<IDataRefreshManualDecisionEvents, DataRefreshManualDecisionEvents>();
+            services.AddScoped<IDataRefreshEvents, DataRefreshEvents>();
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<ITelemetryInitializer, DataRefreshEventsTelemetryInitializer>());
             services.AddScoped<IPausedDataRefreshResolver, PausedDataRefreshResolver>();
 
             services.AddScoped<IHlaProcessor, HlaProcessor>();

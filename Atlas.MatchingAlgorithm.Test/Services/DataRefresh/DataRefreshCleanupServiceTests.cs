@@ -15,6 +15,7 @@ using Atlas.MatchingAlgorithm.Services.DataRefresh.Precompute;
 using Atlas.MatchingAlgorithm.Settings;
 using Atlas.MatchingAlgorithm.Test.TestHelpers.Builders.DataRefresh;
 using AutoFixture;
+using AwesomeAssertions;
 using NSubstitute;
 using NUnit.Framework;
 
@@ -30,6 +31,7 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
         private IDataRefreshHistoryRepository dataRefreshHistoryRepository;
         private IDataRefreshSupportNotificationSender notificationSender;
         private IDonorGenotypePrecomputationRunCanceller precomputationRunCanceller;
+        private IDataRefreshEvents dataRefreshEvents;
 
         private Fixture fixture;
 
@@ -47,6 +49,7 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
             dataRefreshHistoryRepository = Substitute.For<IDataRefreshHistoryRepository>();
             notificationSender = Substitute.For<IDataRefreshSupportNotificationSender>();
             precomputationRunCanceller = Substitute.For<IDonorGenotypePrecomputationRunCanceller>();
+            dataRefreshEvents = Substitute.For<IDataRefreshEvents>();
 
             dataRefreshCleanupService = BuildDataRefreshCleanupService();
         }
@@ -190,6 +193,40 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
             await precomputationRunCanceller.DidNotReceiveWithAnyArgs().CancelRun(null);
         }
 
+        [Test]
+        public async Task RunDataRefreshCleanup_SendsFailedEventWithCleanup_ForEachOpenRecord()
+        {
+            var records = fixture.CreateMany<int>()
+                .Select(id => DataRefreshRecordBuilder.New.With(r => r.Id, id).Build())
+                .ToList();
+            dataRefreshHistoryRepository.GetIncompleteRefreshJobs().Returns(records);
+            var closedAt = new Dictionary<int, DateTime>();
+            dataRefreshHistoryRepository
+                .When(r => r.CloseRecord(Arg.Any<int>(), false, Arg.Any<string>(), Arg.Any<DateTime>()))
+                .Do(call => closedAt[call.ArgAt<int>(0)] = call.ArgAt<DateTime>(3));
+
+            await dataRefreshCleanupService.RunDataRefreshCleanup();
+
+            closedAt.Keys.Should().BeEquivalentTo(records.Select(r => r.Id));
+            foreach (var record in records)
+            {
+                dataRefreshEvents.Received(1).RefreshFailed(record, closedAt[record.Id], DataRefreshFailureType.Cleanup);
+            }
+
+            dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshSucceeded(default, default, default);
+        }
+
+        [Test]
+        public async Task RunDataRefreshCleanup_WhenNoOpenRecord_SendsNoCompletedEvent()
+        {
+            dataRefreshHistoryRepository.GetIncompleteRefreshJobs().Returns(new List<DataRefreshRecord>());
+
+            await dataRefreshCleanupService.RunDataRefreshCleanup();
+
+            dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshSucceeded(default, default, default);
+            dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshFailed(default, default, default, default);
+        }
+
         private DataRefreshCleanupService BuildDataRefreshCleanupService(DataRefreshSettings dataRefreshSettings = null)
         {
             var settings = dataRefreshSettings ?? new DataRefreshSettings {DormantDatabaseSize = "S0"};
@@ -202,7 +239,8 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
                 settings,
                 dataRefreshHistoryRepository,
                 notificationSender,
-                precomputationRunCanceller);
+                precomputationRunCanceller,
+                dataRefreshEvents);
         }
     }
 }

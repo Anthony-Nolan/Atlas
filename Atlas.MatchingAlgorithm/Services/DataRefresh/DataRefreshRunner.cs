@@ -87,6 +87,8 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         private readonly IDonorUpdateProcessor differentialDonorUpdateProcessor;
         private readonly IMatchingAlgorithmImportLogger logger;
         private readonly IDataRefreshManualDecisionEvents manualDecisionEvents;
+        private readonly IDataRefreshEvents dataRefreshEvents;
+        private readonly TimeProvider timeProvider;
 
         private const string LoggingPrefix = "DATA REFRESH:";
 
@@ -153,9 +155,13 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             IDataRefreshHistoryRepository dataRefreshHistoryRepository,
             MatchingAlgorithmImportLoggingContext loggingContext,
             IDataRefreshManualDecisionEvents manualDecisionEvents,
-            DonorGenotypePrecomputationSwitchSettings precomputationSwitchSettings)
+            DonorGenotypePrecomputationSwitchSettings precomputationSwitchSettings,
+            IDataRefreshEvents dataRefreshEvents,
+            TimeProvider timeProvider)
         {
             this.manualDecisionEvents = manualDecisionEvents;
+            this.dataRefreshEvents = dataRefreshEvents;
+            this.timeProvider = timeProvider;
             this.precomputationSwitchSettings = precomputationSwitchSettings;
             this.activeDatabaseProvider = activeDatabaseProvider;
             this.azureDatabaseNameProvider = azureDatabaseNameProvider;
@@ -190,7 +196,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
                 await ApplyPendingManualDecision(refreshRecord);
                 var stageExecutionModes = DetermineStageExecutionModes(refreshRecord);
 
-                await RefreshHlaMetadataDictionary(refreshRecord);
+                await RefreshHlaMetadataDictionary(refreshRecord, stageExecutionModes[DataRefreshStage.MetadataDictionaryRefresh]);
 
                 foreach (var dataRefreshStage in orderedRefreshStages.Except(new[] {DataRefreshStage.MetadataDictionaryRefresh}))
                 {
@@ -256,6 +262,8 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             {
                 case DataRefreshManualDecision.Complete:
                     await dataRefreshHistoryRepository.ApplyManualCompleteDecision(refreshRecord);
+                    // The stage is skipped from now on, so its completed event is sent here.
+                    dataRefreshEvents.StageCompletedByManualDecision(refreshRecord.Id, DataRefreshStage.DonorGenotypePrecomputation, decision);
                     logger.SendTrace(
                         $"{LoggingPrefix} Record {refreshRecord.Id} resumes after the manual decision {decision}: stage " +
                         $"{DataRefreshStage.DonorGenotypePrecomputation} is marked as complete, with its failures. The later stages run.",
@@ -416,9 +424,16 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         ///   even if WMDA has published a newer one since.
         /// - The snapshot is recorded together with the stage completion. Until then, every attempt recreates the dictionary,
         ///   and the snapshot of the last recreation is the one recorded. Once recorded, no later attempt recreates it again.
+        /// - The stage includes the read of the version: its started event comes before the read, and its duration includes it.
         /// </remarks>
-        private async Task RefreshHlaMetadataDictionary(DataRefreshRecord refreshRecord)
+        private async Task RefreshHlaMetadataDictionary(DataRefreshRecord refreshRecord, DataRefreshStageExecutionMode executionMode)
         {
+            var startTimestamp = timeProvider.GetTimestamp();
+            if (executionMode != DataRefreshStageExecutionMode.Skip)
+            {
+                dataRefreshEvents.StageStarted(refreshRecord.Id, DataRefreshStage.MetadataDictionaryRefresh, executionMode);
+            }
+
             if (string.IsNullOrEmpty(refreshRecord.HlaNomenclatureVersion))
             {
                 var latestHlaNomenclatureVersion = activeVersionHlaMetadataDictionary.GetLatestStableHlaNomenclatureVersion();
@@ -446,6 +461,11 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             logger.SendTrace($"{LoggingPrefix} HLA Metadata Dictionary recreated at HLA Nomenclature version " +
                              $"{refreshRecord.HlaNomenclatureVersion}, snapshot {snapshotUtc:O}.");
             await dataRefreshHistoryRepository.MarkHlaMetadataDictionaryRefreshAsComplete(refreshRecord, snapshotUtc);
+            dataRefreshEvents.StageCompleted(
+                refreshRecord.Id,
+                DataRefreshStage.MetadataDictionaryRefresh,
+                executionMode,
+                timeProvider.GetElapsedTime(startTimestamp));
         }
 
         /// <returns>
@@ -477,6 +497,9 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
                 default:
                     throw new ArgumentOutOfRangeException(nameof(executionMode), executionMode, null);
             }
+
+            var startTimestamp = timeProvider.GetTimestamp();
+            dataRefreshEvents.StageStarted(refreshRecord.Id, dataRefreshStage, executionMode);
 
             switch (dataRefreshStage)
             {
@@ -554,6 +577,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             }
 
             await dataRefreshHistoryRepository.MarkStageAsComplete(refreshRecord, dataRefreshStage);
+            dataRefreshEvents.StageCompleted(refreshRecord.Id, dataRefreshStage, executionMode, timeProvider.GetElapsedTime(startTimestamp));
             return null;
         }
 
