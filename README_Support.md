@@ -973,6 +973,29 @@ In this case, identify the *actual* last imported MAC manually, and update the "
 
 All donors that didn't pass validation are logged not only to AI, but also to a database table where could be queried ([see donor import README](/README_DonorImport.md/#file-validation)).
 
+### Searchable donor count per registry
+
+A wrong donor file can remove many donors of a registry, and the import still succeeds. To see such a drop, the timer `RecordSearchableDonorCounts` of the donor import functions app (`<ENV>-ATLAS-DONOR-IMPORT-FUNCTIONS`) counts the donors in the donor store every hour (`DONOR_IMPORT_SEARCHABLE_DONOR_COUNT_CRONTAB`, default `0 0 * * * *`), and sends the counts to Application Insights as the metric `SearchableDonorCount`, with the dimensions `RegistryCode` and `DonorType` (`Adult` or `Cord`).
+
+Every donor in the donor store is searchable: a deleted donor is removed from the store. The count is of the donor store, not of the matching algorithm database: a donor whose update the matching algorithm has not applied yet (or could not apply, see [below](#re-publish-failed-updated-searchable-donors-messages)) is counted. A donor with no registry code is counted under `(none)`.
+
+The metric sends no donor details: only registry codes, donor types and counts. Each run also logs the trace `Recorded the searchable donor counts`, with the number of registries, the total number of donors and the time of the query (`QueryMilliseconds`).
+
+The query reads the index on `(RegistryCode, DonorType, LastUpdated)` of the `Donors` table, in its order, so it needs no sort, but it reads every row of the index: its time grows with the number of donors. If it costs too much on a large donor store, run it less often with `DONOR_IMPORT_SEARCHABLE_DONOR_COUNT_CRONTAB`.
+
+To see the counts of each registry:
+
+```kusto
+customMetrics
+| where timestamp > ago(7d)
+| where name == "SearchableDonorCount"
+| extend RegistryCode = tostring(customDimensions.RegistryCode), DonorType = tostring(customDimensions.DonorType)
+| summarize Donors = max(value) by bin(timestamp, 1h), RegistryCode, DonorType
+| order by RegistryCode asc, DonorType asc, timestamp asc
+```
+
+Each run sends one value per registry and donor type, so use `max`, not `sum`, in a time bin.
+
 ### Re-publish failed `updated-searchable-donors` messages
 After completion of donor import, any detected donor changes are published as messages to the `updated-searchable-donors` topic, for consumption by the matching algorithm donor management functions.
 They process the updates in batches and apply them to the active matching algorothm database, so that the changes will be visible to search requests.

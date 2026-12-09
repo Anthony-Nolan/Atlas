@@ -14,6 +14,7 @@ using Atlas.DonorImport.Logger;
 using Atlas.DonorImport.Models.Mapping;
 using Atlas.DonorImport.Services;
 using Atlas.DonorImport.Services.DonorChecker;
+using Atlas.DonorImport.Services.DonorCounts;
 using Atlas.DonorImport.Services.DonorUpdates;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -161,6 +162,9 @@ namespace Atlas.DonorImport.ExternalInterface.DependencyInjection
             services.AddScoped<IDonorUpdateMapper, DonorUpdateMapper>();
             services.AddScoped<IDonorImportMessageSender, DonorImportMessageSender>();
             services.AddScoped<IDonorImportFailuresCleaner, DonorImportFailuresCleaner>();
+
+            services.AddSingleton<ISearchableDonorCountMetrics, SearchableDonorCountMetrics>();
+            services.AddScoped<ISearchableDonorCountRecorder, SearchableDonorCountRecorder>();
         }
 
         private static void RegisterDonorReaderServices(this IServiceCollection services)

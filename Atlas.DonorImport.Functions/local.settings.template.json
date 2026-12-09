@@ -10,6 +10,7 @@
     "DonorImport:FileCheckCronSchedule": "0 */30 * * * *",
     "DonorImport:HoursToCheckStalledFiles": "2",
     "DonorImport:AllowFullModeImport": false,
+    "DonorImport:SearchableDonorCountCronSchedule": "0 0 * * * *",
     "FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated",
     "MessagingServiceBus:ConnectionString": "override-this",
     "MessagingServiceBus:ImportFileSubscription": "donor-import",
