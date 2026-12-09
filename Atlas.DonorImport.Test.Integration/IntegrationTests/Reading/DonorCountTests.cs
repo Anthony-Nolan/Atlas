@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Atlas.Common.Test.SharedTestHelpers;
@@ -19,6 +20,7 @@ internal class DonorCountTests
     private IDonorImportRepository donorImportRepository;
     private IDonorReadRepository donorReadRepository;
     private ISearchableDonorCountRecorder searchableDonorCountRecorder;
+    private ISearchableDonorCountRepository searchableDonorCountRepository;
 
     [OneTimeSetUp]
     public void OneTimeSetUp()
@@ -28,6 +30,7 @@ internal class DonorCountTests
             donorImportRepository = DependencyInjection.DependencyInjection.Provider.GetService<IDonorImportRepository>();
             donorReadRepository = DependencyInjection.DependencyInjection.Provider.GetService<IDonorReadRepository>();
             searchableDonorCountRecorder = DependencyInjection.DependencyInjection.Provider.GetService<ISearchableDonorCountRecorder>();
+            searchableDonorCountRepository = DependencyInjection.DependencyInjection.Provider.GetService<ISearchableDonorCountRepository>();
         });
     }
 
@@ -81,5 +84,50 @@ internal class DonorCountTests
         });
 
         await searchableDonorCountRecorder.Invoking(r => r.RecordSearchableDonorCounts()).Should().NotThrowAsync();
+    }
+
+    [Test]
+    public async Task ReplaceRecordedCounts_ReplacesAllStoredCounts()
+    {
+        var recordedAt = new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero);
+        await searchableDonorCountRepository.ReplaceRecordedCounts(new[]
+        {
+            new SearchableDonorCount { RegistryCode = "REG1", DonorType = DatabaseDonorType.Adult, DonorCount = 3, RecordedAt = recordedAt },
+            new SearchableDonorCount { RegistryCode = "REG2", DonorType = DatabaseDonorType.Cord, DonorCount = 1, RecordedAt = recordedAt }
+        });
+        var nextRecordedAt = recordedAt.AddHours(1);
+        var nextCounts = new[]
+        {
+            new SearchableDonorCount { RegistryCode = "REG1", DonorType = DatabaseDonorType.Adult, DonorCount = 0, RecordedAt = nextRecordedAt },
+            new SearchableDonorCount { RegistryCode = "REG3", DonorType = DatabaseDonorType.Adult, DonorCount = 7, RecordedAt = nextRecordedAt }
+        };
+
+        await searchableDonorCountRepository.ReplaceRecordedCounts(nextCounts);
+
+        var stored = await searchableDonorCountRepository.GetLastRecordedCounts();
+        stored.Should().BeEquivalentTo(nextCounts);
+    }
+
+    [Test]
+    public async Task RecordSearchableDonorCounts_WhenAllDonorsOfRegistryAreDeleted_StoresZeroForIt()
+    {
+        await donorImportRepository.InsertDonorBatch(new[]
+        {
+            DatabaseDonorBuilder.WithPropValuesBasedOnId(1, DatabaseDonorType.Adult).With(d => d.RegistryCode, "REG1").Build(),
+            DatabaseDonorBuilder.WithPropValuesBasedOnId(2, DatabaseDonorType.Adult).With(d => d.RegistryCode, "REG2").Build()
+        });
+        await searchableDonorCountRecorder.RecordSearchableDonorCounts();
+        var reg2AtlasId = (await donorReadRepository.GetDonorIdsByExternalDonorCodes(new[] { $"#2{nameof(Donor.ExternalDonorCode)}" }))
+            .Single().Value;
+        await donorImportRepository.DeleteDonorBatch(new() { reg2AtlasId });
+
+        await searchableDonorCountRecorder.RecordSearchableDonorCounts();
+
+        var stored = await searchableDonorCountRepository.GetLastRecordedCounts();
+        stored.Select(c => (c.RegistryCode, c.DonorType, c.DonorCount)).Should().BeEquivalentTo(new[]
+        {
+            ("REG1", DatabaseDonorType.Adult, 1L),
+            ("REG2", DatabaseDonorType.Adult, 0L)
+        });
     }
 }

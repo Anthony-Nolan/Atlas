@@ -12,16 +12,21 @@ namespace Atlas.DonorImport.Services.DonorCounts;
 /// <c>customMetrics | where name == "SearchableDonorCount"</c>, with <c>customDimensions.RegistryCode</c> and
 /// <c>customDimensions.DonorType</c>. Each run of the timer tracks one value for each registry and donor type, so use
 /// the <c>max</c> of a time bin, not the sum.
+/// <c>SearchableDonorCount.NotRecorded</c>, with no dimensions, is the number of registry and donor type pairs whose
+/// count each run could not send.
 /// </remarks>
 internal interface ISearchableDonorCountMetrics
 {
     /// <returns>False if the metric could not take the value, because it has reached its limit of series.</returns>
     bool RecordSearchableDonorCount(string registryCode, DatabaseDonorType donorType, long count);
+
+    void RecordNotRecordedCount(int pairCount);
 }
 
 internal sealed class SearchableDonorCountMetrics : ISearchableDonorCountMetrics
 {
     internal const string MetricName = "SearchableDonorCount";
+    internal const string NotRecordedMetricName = "SearchableDonorCount.NotRecorded";
 
     // A metric id must always be used with the same dimensions.
     internal const string RegistryCodeDimension = "RegistryCode";
@@ -52,5 +57,10 @@ internal sealed class SearchableDonorCountMetrics : ISearchableDonorCountMetrics
             Configuration);
 
         return metric.TrackValue(count, registryCode, donorType.ToString());
+    }
+
+    public void RecordNotRecordedCount(int pairCount)
+    {
+        telemetryClient.GetMetric(NotRecordedMetricName).TrackValue(pairCount);
     }
 }

@@ -34,6 +34,7 @@ namespace Atlas.DonorImport.Test.Integration.TestHelpers
             context?.Database.ExecuteSqlRaw($"TRUNCATE TABLE {DonorLog.QualifiedTableName}");
             context?.Database.ExecuteSqlRaw($"TRUNCATE TABLE {PublishableDonorUpdate.QualifiedTableName}");
             context?.Database.ExecuteSqlRaw($"TRUNCATE TABLE {DonorImportFailure.QualifiedTableName}");
+            context?.Database.ExecuteSqlRaw($"TRUNCATE TABLE {SearchableDonorCount.QualifiedTableName}");
         }
 
         internal static void ClearPublishableDonorUpdates()

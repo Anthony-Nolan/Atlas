@@ -24,7 +24,11 @@ internal class SearchableDonorCountMetricsTests
     public void SetUp()
     {
         channel = new CapturingChannel();
-        configuration = new TelemetryConfiguration { TelemetryChannel = channel, ConnectionString = "InstrumentationKey=00000000-0000-0000-0000-000000000000" };
+        configuration = new TelemetryConfiguration
+        {
+            TelemetryChannel = channel,
+            ConnectionString = "InstrumentationKey=00000000-0000-0000-0000-000000000000"
+        };
         telemetryClient = new TelemetryClient(configuration);
         metrics = new SearchableDonorCountMetrics(telemetryClient);
     }
@@ -64,6 +68,18 @@ internal class SearchableDonorCountMetricsTests
 
         results.Should().AllSatisfy(r => r.Should().BeTrue());
         SentMetrics().Should().HaveCount(registryCount * 2);
+    }
+
+    [Test]
+    public void RecordNotRecordedCount_SendsMetricWithNoDimensions()
+    {
+        metrics.RecordNotRecordedCount(3);
+        telemetryClient.Flush();
+
+        var metric = SentMetrics().Should().ContainSingle().Subject;
+        metric.Name.Should().Be("SearchableDonorCount.NotRecorded");
+        metric.Sum.Should().Be(3);
+        metric.Properties.Keys.Should().NotContain(new[] { "RegistryCode", "DonorType" });
     }
 
     private IReadOnlyCollection<MetricTelemetry> SentMetrics() => channel.Items.OfType<MetricTelemetry>().ToList();

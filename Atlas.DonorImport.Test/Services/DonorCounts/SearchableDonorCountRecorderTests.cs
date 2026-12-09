@@ -1,10 +1,14 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Atlas.Common.ApplicationInsights;
 using Atlas.DonorImport.Data.Models;
 using Atlas.DonorImport.Data.Repositories;
 using Atlas.DonorImport.Services.DonorCounts;
+using AwesomeAssertions;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using NUnit.Framework;
 
 namespace Atlas.DonorImport.Test.Services.DonorCounts;
@@ -12,20 +16,32 @@ namespace Atlas.DonorImport.Test.Services.DonorCounts;
 [TestFixture]
 internal class SearchableDonorCountRecorderTests
 {
-    private IDonorReadRepository repository;
+    private static readonly DateTimeOffset Now = new(2026, 12, 9, 10, 0, 0, TimeSpan.Zero);
+
+    private IDonorReadRepository donorReadRepository;
+    private ISearchableDonorCountRepository countRepository;
     private ISearchableDonorCountMetrics metrics;
     private IAtlasLogger logger;
     private SearchableDonorCountRecorder recorder;
+    private List<SearchableDonorCount> storedCounts;
 
     [SetUp]
     public void SetUp()
     {
-        repository = Substitute.For<IDonorReadRepository>();
+        donorReadRepository = Substitute.For<IDonorReadRepository>();
+        countRepository = Substitute.For<ISearchableDonorCountRepository>();
         metrics = Substitute.For<ISearchableDonorCountMetrics>();
         metrics.RecordSearchableDonorCount(default, default, default).ReturnsForAnyArgs(true);
         logger = Substitute.For<IAtlasLogger>();
+        var timeProvider = Substitute.For<TimeProvider>();
+        timeProvider.GetUtcNow().Returns(Now);
 
-        recorder = new SearchableDonorCountRecorder(repository, metrics, logger);
+        // Acts like the table: the next run reads what the last run stored.
+        storedCounts = new List<SearchableDonorCount>();
+        countRepository.GetLastRecordedCounts().Returns(_ => storedCounts.ToList());
+        countRepository.ReplaceRecordedCounts(Arg.Do<IReadOnlyCollection<SearchableDonorCount>>(c => storedCounts = c.ToList()));
+
+        recorder = new SearchableDonorCountRecorder(donorReadRepository, countRepository, metrics, logger, timeProvider);
     }
 
     [Test]
@@ -45,13 +61,77 @@ internal class SearchableDonorCountRecorderTests
     }
 
     [Test]
-    public async Task RecordSearchableDonorCounts_WithNoDonors_RecordsNoCount()
+    public async Task RecordSearchableDonorCounts_StoresTheRecordedCounts()
+    {
+        GivenCounts(Count("REG1", DatabaseDonorType.Adult, 1000));
+
+        await recorder.RecordSearchableDonorCounts();
+
+        storedCounts.Should().BeEquivalentTo(new[]
+        {
+            new SearchableDonorCount { RegistryCode = "REG1", DonorType = DatabaseDonorType.Adult, DonorCount = 1000, RecordedAt = Now }
+        });
+    }
+
+    [Test]
+    public async Task RecordSearchableDonorCounts_WhenRegistryHadDonorsOnLastRunAndHasNoneNow_RecordsZero()
+    {
+        GivenCounts(
+            Count("REG1", DatabaseDonorType.Adult, 1000),
+            Count("REG1", DatabaseDonorType.Cord, 20),
+            Count("REG2", DatabaseDonorType.Adult, 5));
+        await recorder.RecordSearchableDonorCounts();
+        metrics.ClearReceivedCalls();
+
+        GivenCounts(Count("REG1", DatabaseDonorType.Adult, 1000));
+        await recorder.RecordSearchableDonorCounts();
+
+        metrics.Received(1).RecordSearchableDonorCount("REG1", DatabaseDonorType.Adult, 1000);
+        metrics.Received(1).RecordSearchableDonorCount("REG1", DatabaseDonorType.Cord, 0);
+        metrics.Received(1).RecordSearchableDonorCount("REG2", DatabaseDonorType.Adult, 0);
+        metrics.ReceivedWithAnyArgs(3).RecordSearchableDonorCount(default, default, default);
+    }
+
+    [Test]
+    public async Task RecordSearchableDonorCounts_WhenRegistryStillHasNoDonors_KeepsRecordingZero()
+    {
+        GivenCounts(Count("REG1", DatabaseDonorType.Adult, 1000));
+        await recorder.RecordSearchableDonorCounts();
+        GivenCounts();
+        await recorder.RecordSearchableDonorCounts();
+        metrics.ClearReceivedCalls();
+
+        await recorder.RecordSearchableDonorCounts();
+
+        metrics.Received(1).RecordSearchableDonorCount("REG1", DatabaseDonorType.Adult, 0);
+        storedCounts.Should().ContainSingle().Which.DonorCount.Should().Be(0);
+    }
+
+    [Test]
+    public async Task RecordSearchableDonorCounts_WhenCountQueryFails_RecordsNothingAndKeepsStoredCounts()
+    {
+        GivenCounts(Count("REG1", DatabaseDonorType.Adult, 1000));
+        await recorder.RecordSearchableDonorCounts();
+        metrics.ClearReceivedCalls();
+        countRepository.ClearReceivedCalls();
+        donorReadRepository.GetDonorCountsByRegistryAndType().ThrowsAsync(new Exception("SQL timeout"));
+
+        await recorder.Invoking(r => r.RecordSearchableDonorCounts()).Should().ThrowAsync<Exception>();
+
+        metrics.DidNotReceiveWithAnyArgs().RecordSearchableDonorCount(default, default, default);
+        await countRepository.DidNotReceiveWithAnyArgs().ReplaceRecordedCounts(default);
+        storedCounts.Should().ContainSingle().Which.DonorCount.Should().Be(1000);
+    }
+
+    [Test]
+    public async Task RecordSearchableDonorCounts_WithNoDonorsAndNoStoredCounts_RecordsNoCount()
     {
         GivenCounts();
 
         await recorder.RecordSearchableDonorCounts();
 
         metrics.DidNotReceiveWithAnyArgs().RecordSearchableDonorCount(default, default, default);
+        metrics.Received(1).RecordNotRecordedCount(0);
     }
 
     [TestCase(null)]
@@ -80,27 +160,31 @@ internal class SearchableDonorCountRecorderTests
     }
 
     [Test]
-    public async Task RecordSearchableDonorCounts_LogsTotalsWithNoDonorDetails()
+    public async Task RecordSearchableDonorCounts_WhenAllCountsRecorded_SendsRecordedEventWithTotalsAndNoDonorDetails()
     {
-        GivenCounts(
-            Count("REG1", DatabaseDonorType.Adult, 1000),
-            Count("REG1", DatabaseDonorType.Cord, 20),
-            Count("REG2", DatabaseDonorType.Adult, 5));
+        GivenCounts(Count("REG1", DatabaseDonorType.Adult, 1000), Count("REG2", DatabaseDonorType.Adult, 5));
+        await recorder.RecordSearchableDonorCounts();
+        logger.ClearReceivedCalls();
+        metrics.ClearReceivedCalls();
+        GivenCounts(Count("REG1", DatabaseDonorType.Adult, 1000), Count("REG1", DatabaseDonorType.Cord, 20));
 
         await recorder.RecordSearchableDonorCounts();
 
-        logger.Received(1).SendTrace(
-            "Recorded the searchable donor counts",
+        logger.Received(1).SendEvent(
+            SearchableDonorCountRecorder.RecordedEventName,
             LogLevel.Info,
             Arg.Is<Dictionary<string, string>>(p =>
-                p["Registries"] == "2" &&
-                p["TotalDonors"] == "1025" &&
+                p["RecordedPairs"] == "3" &&
+                p["ZeroCountPairs"] == "1" &&
+                p["NotRecordedPairs"] == "0" &&
+                p["RecordedDonors"] == "1020" &&
                 p.ContainsKey("QueryMilliseconds") &&
-                p.Count == 3));
+                p.Count == 5));
+        metrics.Received(1).RecordNotRecordedCount(0);
     }
 
     [Test]
-    public async Task RecordSearchableDonorCounts_WhenMetricRejectsValue_LogsWarningAndRecordsTheRest()
+    public async Task RecordSearchableDonorCounts_WhenMetricRejectsValue_SendsPartlyRecordedWarningWithOnlyRecordedDonors()
     {
         GivenCounts(
             Count("REG1", DatabaseDonorType.Adult, 1000),
@@ -110,25 +194,22 @@ internal class SearchableDonorCountRecorderTests
         await recorder.RecordSearchableDonorCounts();
 
         metrics.Received(1).RecordSearchableDonorCount("REG2", DatabaseDonorType.Adult, 5);
-        logger.Received(1).SendTrace(
-            Arg.Any<string>(),
+        metrics.Received(1).RecordNotRecordedCount(1);
+        logger.Received(1).SendEvent(
+            SearchableDonorCountRecorder.PartlyRecordedEventName,
             LogLevel.Warn,
-            Arg.Is<Dictionary<string, string>>(p => p["NotRecorded"] == "REG1/Adult"));
-    }
-
-    [Test]
-    public async Task RecordSearchableDonorCounts_WhenAllValuesRecorded_LogsNoWarning()
-    {
-        GivenCounts(Count("REG1", DatabaseDonorType.Adult, 1000));
-
-        await recorder.RecordSearchableDonorCounts();
-
-        logger.DidNotReceive().SendTrace(Arg.Any<string>(), LogLevel.Warn, Arg.Any<Dictionary<string, string>>());
+            Arg.Is<Dictionary<string, string>>(p =>
+                p["RecordedPairs"] == "1" &&
+                p["NotRecordedPairs"] == "1" &&
+                p["RecordedDonors"] == "5" &&
+                p["NotRecorded"] == "REG1/Adult"));
+        logger.DidNotReceive().SendEvent(
+            SearchableDonorCountRecorder.RecordedEventName, Arg.Any<LogLevel>(), Arg.Any<Dictionary<string, string>>());
     }
 
     private void GivenCounts(params RegistryDonorCount[] counts)
     {
-        repository.GetDonorCountsByRegistryAndType().Returns(counts);
+        donorReadRepository.GetDonorCountsByRegistryAndType().Returns(counts);
     }
 
     private static RegistryDonorCount Count(string registryCode, DatabaseDonorType donorType, long count) =>
