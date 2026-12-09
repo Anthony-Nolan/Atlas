@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Versions
 
+### 4.2.0
+* New data table added, `SearchableDonorCounts`: the last searchable donor count sent to Application Insights for each registry and donor type.
+  * `RegistryCode`, `DonorType` - the primary key
+  * `DonorCount` - the count that was sent (0 for a registry and donor type that have no donors any more)
+  * `RecordedAt` - when the count was sent
+
 ### 3.0.0
 * Updated .NET version from 6.0 to 8.0
 

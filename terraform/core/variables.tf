@@ -160,6 +160,12 @@ variable "DONOR_IMPORT_PUBLISHED_UPDATES_TO_DELETE_BATCH_SIZE" {
   description = "When deleting expired published donor updates, the batch size to use for deletions."
 }
 
+variable "DONOR_IMPORT_SEARCHABLE_DONOR_COUNT_CRONTAB" {
+  type        = string
+  default     = "0 0 * * * *"
+  description = "CRON schedule (six-field NCrontab) for the timer that sends the number of searchable donors of each registry to Application Insights, as the metric SearchableDonorCount."
+}
+
 variable "DONOR_IMPORT_STALLED_FILE_CHECK_CRONTAB" {
   type    = string
   default = "0 */30 * * * *"

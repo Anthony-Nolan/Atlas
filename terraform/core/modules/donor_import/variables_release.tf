@@ -64,6 +64,10 @@ variable "SERVICE_BUS_SEND_RETRY_COUNT" {
   type = number
 }
 
+variable "SEARCHABLE_DONOR_COUNT_CRONTAB" {
+  type = string
+}
+
 variable "STALLED_FILE_CHECK_CRONTAB" {
   type = string
 }
