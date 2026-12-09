@@ -176,6 +176,7 @@ Feature flags permit greater control over the release of new features (see this 
 #### Application Insights
 * E: The telemetry of every app and worker now has the Atlas version in `application_Version`, for example `4.2.0`, from `version.json` at build. Before, it did not have the Atlas version: most functions apps had `1.0.0.0`, the public API had the version of its project with a fourth part (for example `4.1.0.0`), and the two Container Apps workers had a .NET version from their container image (for example `10.0.15`). The rows that the Functions host sends still have no version: all `requests`, and the traces and exceptions that the host logs for a function call. See [README_Support](/README_Support.md#deployed-version-and-release-markers).
 * BF: The donor genotype precomputation worker (`<ENV>-atlas-precompute-ca`) now sends its `cloud_RoleName`. Before, it was empty, although Terraform sets `ApplicationInsights:CloudRoleName`.
+* E: The nine functions apps now send their telemetry with the Application Insights connection string, in the app setting `APPLICATIONINSIGHTS_CONNECTION_STRING`, instead of the instrumentation key, `APPINSIGHTS_INSTRUMENTATIONKEY`, which Microsoft has deprecated. The telemetry still goes to `<ENV>-ATLAS`, with the same `cloud_RoleName` values. Terraform sets the new setting and removes the old one, so each functions app restarts once when you release this version. There is no new Terraform variable. The Container Apps workers already used the connection string.
 
 ### 4.1.0
 

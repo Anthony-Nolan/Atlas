@@ -102,7 +102,7 @@ It's highly recommended that you read the sections outside ZtH in parallel with 
 - Create the topic, `donor-genotype-precomputation-requests` with subscription `precomputation-worker`. The donor genotype precomputation workers read the subscription, and `MatchingAlgorithm.Functions.DataRefresh` reads its dead-letter queue.
 - Set up the donor genotype precomputation worker, `Atlas.MatchingAlgorithm.PrecomputeWorker`. It computes the work of data refresh stage 65 (see the [Matching Algorithm README](README_MatchingAlgorithm.md#donor-genotype-precomputation-data-refresh-stage-65)).
   - Its settings are in `appsettings.json`, with local defaults for SQL Server and Azurite.
-  - Override `MessagingServiceBus:ConnectionString` and `ApplicationInsights:InstrumentationKey` with user secrets, as for the [Match Prediction worker](README_MatchPredictionAlgorithm.md#worker-project-configuration).
+  - Override `MessagingServiceBus:ConnectionString` with user secrets, as for the [Match Prediction worker](README_MatchPredictionAlgorithm.md#worker-project-configuration). To send telemetry, also set `ApplicationInsights:ConnectionString`.
 - Run `MatchingAlgorithm.Functions.DataRefresh` and in Swagger UI (or any other API development environment) trigger the `SubmitDataRefreshRequestManual` endpoint.
   - Set `forceDataRefresh` to `true`.
   - You should get a 200 Success response almost immediately but the refresh itself will take ~15 minute to run (do NOT close the function app down until it's complete!).

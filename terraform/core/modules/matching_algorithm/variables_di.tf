@@ -18,8 +18,7 @@ variable "azure_storage" {
 
 variable "application_insights" {
   type = object({
-    connection_string   = string
-    instrumentation_key = string
+    connection_string = string
   })
 }
 
