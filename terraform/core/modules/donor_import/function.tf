@@ -71,7 +71,7 @@ resource "azurerm_windows_function_app" "atlas_donor_import_function" {
   }
 
   site_config {
-    application_insights_key = var.application_insights.instrumentation_key
+    application_insights_connection_string = var.application_insights.connection_string
     application_stack {
       dotnet_version              = "v10.0"
       use_dotnet_isolated_runtime = true
