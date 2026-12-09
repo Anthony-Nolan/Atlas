@@ -32,9 +32,10 @@ resource "azurerm_windows_function_app" "atlas_donor_import_function" {
     "AzureStorage:DonorIdCheckerResultsBlobContainer"   = local.donor_id_checker_results_container_name
     "AzureStorage:DonorInfoCheckerResultsBlobContainer" = local.donor_info_checker_results_container_name
 
-    "DonorImport:FileCheckCronSchedule"    = var.STALLED_FILE_CHECK_CRONTAB
-    "DonorImport:HoursToCheckStalledFiles" = var.STALLED_FILE_DURATION
-    "DonorImport:AllowFullModeImport"      = var.ALLOW_FULL_MODE_IMPORT
+    "DonorImport:FileCheckCronSchedule"            = var.STALLED_FILE_CHECK_CRONTAB
+    "DonorImport:HoursToCheckStalledFiles"         = var.STALLED_FILE_DURATION
+    "DonorImport:AllowFullModeImport"              = var.ALLOW_FULL_MODE_IMPORT
+    "DonorImport:SearchableDonorCountCronSchedule" = var.SEARCHABLE_DONOR_COUNT_CRONTAB
 
     "MessagingServiceBus:ConnectionString"             = var.key_vault.secret_refs["servicebus-read-write-connection-string"]
     "MessagingServiceBus:ImportFileSubscription"       = azurerm_servicebus_subscription.donor-import-file-processor.name

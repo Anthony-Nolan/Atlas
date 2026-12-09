@@ -973,13 +973,48 @@ In this case, identify the *actual* last imported MAC manually, and update the "
 
 All donors that didn't pass validation are logged not only to AI, but also to a database table where could be queried ([see donor import README](/README_DonorImport.md/#file-validation)).
 
+### Searchable donor count per registry
+
+A wrong donor file can remove many donors of a registry, and the import still succeeds. To see such a drop, the timer `RecordSearchableDonorCounts` of the donor import functions app (`<ENV>-ATLAS-DONOR-IMPORT-FUNCTION`) counts the donors in the donor store every hour (`DONOR_IMPORT_SEARCHABLE_DONOR_COUNT_CRONTAB`, default `0 0 * * * *`), and sends the counts to Application Insights as the metric `SearchableDonorCount`, with the dimensions `RegistryCode` and `DonorType` (`Adult` or `Cord`).
+
+Every donor in the donor store is searchable: a deleted donor is removed from the store. The count is of the donor store, not of the matching algorithm database: a donor whose update the matching algorithm has not applied yet (or could not apply, see [below](#re-publish-failed-updated-searchable-donors-messages)) is counted. A donor with no registry code is counted under `(none)`: the import file schema allows a null `donPool`.
+
+A registry or donor type that loses all its donors still gets a count: 0. The count query only returns the registries and donor types that have donors, so each run stores the counts it sent in the table `Donors.SearchableDonorCounts` of the donor import database. The next run sends 0 for each stored registry and donor type that the query no longer returns, and keeps sending 0 on later runs. Zeros are only sent after a successful count, so a failed or missed run sends nothing, and does not look like a lost registry. Zeros start with the second run after the release: the first run has no stored counts.
+
+The metric sends no donor details: only registry codes, donor types and counts. Each run also sends the custom event `Searchable donor counts recorded`, with:
+
+| Property | What it is |
+|----------|------------|
+| `RecordedPairs` | Registry and donor type pairs whose count was sent, zeros included. |
+| `ZeroCountPairs` | Pairs sent as 0, because they had donors before and have none now. |
+| `NotRecordedPairs` | Pairs whose count could not be sent. |
+| `RecordedDonors` | Total of the counts that were sent. |
+| `QueryMilliseconds` | Time of the count query. |
+
+The metric takes up to 2000 registry codes. If a count cannot be sent, the event is `Searchable donor counts partly recorded` (Warning), with the pairs in `NotRecorded`, and the metric `SearchableDonorCount.NotRecorded` (sent each run, normally 0) shows the number of pairs.
+
+The query reads the index on `(RegistryCode, DonorType, LastUpdated)` of the `Donors` table, in its order, so it needs no sort, but it reads every row of the index: its time grows with the number of donors. If it costs too much on a large donor store, run it less often with `DONOR_IMPORT_SEARCHABLE_DONOR_COUNT_CRONTAB`.
+
+To see the counts of each registry:
+
+```kusto
+customMetrics
+| where timestamp > ago(7d)
+| where name == "SearchableDonorCount"
+| extend RegistryCode = tostring(customDimensions.RegistryCode), DonorType = tostring(customDimensions.DonorType)
+| summarize Donors = max(value) by bin(timestamp, 1h), RegistryCode, DonorType
+| order by RegistryCode asc, DonorType asc, timestamp asc
+```
+
+Each run sends one value per registry and donor type, so use `max`, not `sum`, in a time bin.
+
 ### Re-publish failed `updated-searchable-donors` messages
 After completion of donor import, any detected donor changes are published as messages to the `updated-searchable-donors` topic, for consumption by the matching algorithm donor management functions.
 They process the updates in batches and apply them to the active matching algorothm database, so that the changes will be visible to search requests.
 
 Sometimes an update may fail to be applied when it should have been.
 A real world example: the donor HLA contains a very new MAC which has not yet made it to the MAC dictionary, resulting in a HLA expansion failure.
-In such a case, after updating the MAC dictionary, invoke the http endpoint `ManuallyPublishDonorUpdatesByDonorId` on `<ENV>-ATLAS-DONOR-IMPORT-FUNCTIONS` with the Atlas donor ID in the request body (wrap one or more IDs in an `int[]`).
+In such a case, after updating the MAC dictionary, invoke the http endpoint `ManuallyPublishDonorUpdatesByDonorId` on `<ENV>-ATLAS-DONOR-IMPORT-FUNCTION` with the Atlas donor ID in the request body (wrap one or more IDs in an `int[]`).
 This will re-publish an update for the affected donor.
 
 Note, this function publishes a brand new update message containing the latest data held for the donor, as the data within the original failed update may be out of date.

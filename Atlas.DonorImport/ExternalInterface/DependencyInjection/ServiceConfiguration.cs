@@ -14,8 +14,10 @@ using Atlas.DonorImport.Logger;
 using Atlas.DonorImport.Models.Mapping;
 using Atlas.DonorImport.Services;
 using Atlas.DonorImport.Services.DonorChecker;
+using Atlas.DonorImport.Services.DonorCounts;
 using Atlas.DonorImport.Services.DonorUpdates;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Atlas.DonorImport.ExternalInterface.DependencyInjection
 {
@@ -56,6 +58,7 @@ namespace Atlas.DonorImport.ExternalInterface.DependencyInjection
             services.AddScoped<IPublishableDonorUpdatesRepository>(sp => new PublishableDonorUpdatesRepository(fetchDonorImportDatabaseConnectionString(sp)
                 ,sp.GetRequiredService<IAtlasLogger>()));
             services.AddScoped<IDonorImportFailureRepository>(sp => new DonorImportFailureRepository(fetchDonorImportDatabaseConnectionString(sp)));
+            services.AddScoped<ISearchableDonorCountRepository>(sp => new SearchableDonorCountRepository(fetchDonorImportDatabaseConnectionString(sp)));
         }
 
         public static void RegisterDonorUpdateServices(
@@ -161,6 +164,10 @@ namespace Atlas.DonorImport.ExternalInterface.DependencyInjection
             services.AddScoped<IDonorUpdateMapper, DonorUpdateMapper>();
             services.AddScoped<IDonorImportMessageSender, DonorImportMessageSender>();
             services.AddScoped<IDonorImportFailuresCleaner, DonorImportFailuresCleaner>();
+
+            services.TryAddSingleton(TimeProvider.System);
+            services.AddSingleton<ISearchableDonorCountMetrics, SearchableDonorCountMetrics>();
+            services.AddScoped<ISearchableDonorCountRecorder, SearchableDonorCountRecorder>();
         }
 
         private static void RegisterDonorReaderServices(this IServiceCollection services)

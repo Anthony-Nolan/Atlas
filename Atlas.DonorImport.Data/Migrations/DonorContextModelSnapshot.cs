@@ -18,10 +18,10 @@ namespace Atlas.DonorImport.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("Donors")
-                .HasAnnotation("ProductVersion", "6.0.3")
+                .HasAnnotation("ProductVersion", "10.0.9")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
-            SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder, 1L, 1);
+            SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
             modelBuilder.Entity("Atlas.DonorImport.Data.Models.Donor", b =>
                 {
@@ -29,7 +29,7 @@ namespace Atlas.DonorImport.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("AtlasId"), 1L, 1);
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("AtlasId"));
 
                     b.Property<string>("A_1")
                         .HasColumnType("nvarchar(max)");
@@ -117,7 +117,7 @@ namespace Atlas.DonorImport.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<string>("DonorType")
                         .HasMaxLength(64)
@@ -181,7 +181,7 @@ namespace Atlas.DonorImport.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<DateTime>("ImportBegin")
                         .HasColumnType("datetime2");
@@ -228,7 +228,7 @@ namespace Atlas.DonorImport.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<DateTimeOffset>("CreatedOn")
                         .ValueGeneratedOnAdd()
@@ -257,6 +257,26 @@ namespace Atlas.DonorImport.Data.Migrations
                         .HasFilter("[IsPublished] = 1");
 
                     b.ToTable("PublishableDonorUpdates", "Donors");
+                });
+
+            modelBuilder.Entity("Atlas.DonorImport.Data.Models.SearchableDonorCount", b =>
+                {
+                    b.Property<string>("RegistryCode")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<int>("DonorType")
+                        .HasColumnType("int");
+
+                    b.Property<long>("DonorCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("RegistryCode", "DonorType");
+
+                    b.ToTable("SearchableDonorCounts", "Donors");
                 });
 #pragma warning restore 612, 618
         }

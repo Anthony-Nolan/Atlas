@@ -25,6 +25,15 @@ namespace Atlas.DonorImport.Data.Repositories
         public Task<IReadOnlyDictionary<string, string>> GetDonorsHashes(IEnumerable<string> externalDonorCodes);
 
         Task<IReadOnlyCollection<string>> GetExternalDonorCodes(string registryCode, DatabaseDonorType donorType);
+
+        /// <summary>
+        /// Counts the donors of each registry and donor type.
+        /// </summary>
+        /// <remarks>
+        /// Scans the index on (RegistryCode, DonorType, LastUpdated), the narrowest index that has the registry code,
+        /// in its order, so it needs no sort. It reads no donor details.
+        /// </remarks>
+        Task<IReadOnlyCollection<RegistryDonorCount>> GetDonorCountsByRegistryAndType();
     }
 
     public class DonorReadRepository : DonorRepositoryBase, IDonorReadRepository
@@ -168,6 +177,25 @@ namespace Atlas.DonorImport.Data.Repositories
             await using var connection = NewConnection();
             var externalDonorCodes = await connection.QueryAsync<string>(sql, new { registryCode, donorType });
             return externalDonorCodes.ToList();
+        }
+
+        /// <inheritdoc />
+        public async Task<IReadOnlyCollection<RegistryDonorCount>> GetDonorCountsByRegistryAndType()
+        {
+            // A full scan of the index on a store of tens of millions of donors can take longer than the default 30 s.
+            const int commandTimeoutSeconds = 600;
+
+            var sql = @$"
+                        SELECT
+                            {nameof(Donor.RegistryCode)} AS {nameof(RegistryDonorCount.RegistryCode)},
+                            {nameof(Donor.DonorType)} AS {nameof(RegistryDonorCount.DonorType)},
+                            COUNT_BIG(*) AS {nameof(RegistryDonorCount.DonorCount)}
+                        FROM {Donor.QualifiedTableName}
+                        GROUP BY {nameof(Donor.RegistryCode)}, {nameof(Donor.DonorType)}
+                        ";
+            await using var connection = NewConnection();
+            var counts = await connection.QueryAsync<RegistryDonorCount>(sql, commandTimeout: commandTimeoutSeconds);
+            return counts.ToList();
         }
     }
 }
