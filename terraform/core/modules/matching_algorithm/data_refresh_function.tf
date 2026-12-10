@@ -8,7 +8,8 @@ locals {
   data_refresh_sql_subscription = var.USE_EXTERNAL_SQL && var.EXTERNAL_SQL_SUBSCRIPTION_ID != "" ? var.EXTERNAL_SQL_SUBSCRIPTION_ID : var.general.subscription_id
 
   data_refresh_func_app_settings = {
-    "ApplicationInsights:LogLevel" = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "ApplicationInsights:LogLevel"              = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "APPLICATIONINSIGHTS_AUTHENTICATION_STRING" = var.application_insights.authentication_string
 
     "AutoMapper:LicenseKey" = var.key_vault.secret_refs["automapper-license-key"]
 

@@ -11,10 +11,10 @@ resource "azurerm_container_app" "atlas_precompute_worker" {
   revision_mode                = "Single"
   tags                         = var.general.common_tags
 
-  // aca_identity pulls from ACR and drives the Service Bus scale rule. The shared function apps identity is attached only
-  // to read the Key Vault-backed secrets below - aca_identity is deliberately kept without secret-read rights (see
-  // terraform/core/key_vault.tf). The role assignment for the shared identity lives in the root module, so it is ordered
-  // by the depends_on on the module block.
+  // aca_identity pulls from ACR and drives the Service Bus scale rule. The shared function apps identity reads the Key
+  // Vault-backed secrets below and signs in to Redis and App Insights - aca_identity is deliberately kept without
+  // secret-read rights (see terraform/core/key_vault.tf). The role assignment for the shared identity lives in the root
+  // module, so it is ordered by the depends_on on the module block.
   identity {
     type         = "UserAssigned"
     identity_ids = [var.aca_identity.id, var.function_apps_identity.id]
@@ -55,9 +55,15 @@ resource "azurerm_container_app" "atlas_precompute_worker" {
         name  = "ApplicationInsights__CloudRoleName"
         value = local.precompute_worker_container_app_name
       }
+      // Not a secret: once local authentication is off, it is only the ingestion endpoint.
       env {
-        name        = "APPLICATIONINSIGHTS_CONNECTION_STRING"
-        secret_name = "appinsights-connection-string"
+        name  = "APPLICATIONINSIGHTS_CONNECTION_STRING"
+        value = var.application_insights.connection_string
+      }
+      // Container Apps ignore APPLICATIONINSIGHTS_AUTHENTICATION_STRING - see EntraIdTelemetryConfigurer.
+      env {
+        name  = "ApplicationInsights__ManagedIdentityClientId"
+        value = var.application_insights.managed_identity_client_id
       }
 
       env {
@@ -185,11 +191,6 @@ resource "azurerm_container_app" "atlas_precompute_worker" {
   registry {
     server   = var.acr.login_server
     identity = var.aca_identity.id
-  }
-
-  secret {
-    name  = "appinsights-connection-string"
-    value = var.application_insights.connection_string
   }
 
   // Versioned secret IDs, matching the function apps' choice of a versioned SecretUri. Running replicas only pick up a

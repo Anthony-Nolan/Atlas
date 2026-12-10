@@ -18,7 +18,9 @@ variable "azure_storage" {
 
 variable "application_insights" {
   type = object({
-    connection_string = string
+    connection_string          = string
+    authentication_string      = string
+    managed_identity_client_id = string
   })
 }
 
