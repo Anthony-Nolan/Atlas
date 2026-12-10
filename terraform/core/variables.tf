@@ -443,7 +443,7 @@ variable "MATCHING_DATA_REFRESH_DB_SIZE_ACTIVE" {
 variable "MATCHING_DATA_REFRESH_DB_SIZE_DORMANT" {
   type        = string
   default     = "S0"
-  description = "Size of Azure Database used for dormant matching database. Allowed values according to the Azure DTU/GeneralPurpose (serverless GP_S_Gen5_*, or provisioned GP_Gen5_*) model service tiers. Serverless is recommended, as it can auto-pause."
+  description = "Size of Azure Database used for dormant matching database. Allowed values according to the Azure DTU/GeneralPurpose (serverless GP_S_Gen5_*, or provisioned GP_Gen5_*) model service tiers. Use the lowest tier that allows MATCHING_DATABASE_MAX_SIZE_GB. Do not use a provisioned tier (GP_Gen5_*): it cannot auto-pause, and it is billed for all its vCores."
 
   validation {
     condition     = contains(keys(local.matching_database_tier_max_size_gb), var.MATCHING_DATA_REFRESH_DB_SIZE_DORMANT)

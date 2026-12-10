@@ -5,7 +5,8 @@ namespace Atlas.MatchingAlgorithm.Models.AzureManagement
     /// Standard/Premium Options documented here: https://docs.microsoft.com/en-us/azure/azure-sql/database/resource-limits-dtu-single-databases
     /// VCore (serverless and provisioned) Options documented here: https://docs.microsoft.com/en-us/azure/azure-sql/database/resource-limits-vcore-single-databases
     /// 
-    /// Note that while there appear to be gaps in the sequences, each tier is exhaustive - some tier numbers do not exist in Azure. 
+    /// Note that while there appear to be gaps in the sequences, each tier is exhaustive up to 40 vCores - some tier numbers do not exist in Azure.
+    /// Azure also has GP_S_Gen5_80, GP_Gen5_80 and GP_Gen5_128, which are not listed.
     /// </summary>
     public enum AzureDatabaseSize
     {
