@@ -54,6 +54,8 @@ resource "azurerm_windows_function_app" "atlas_function" {
 
     "AzureFunctionsJobHost__extensions__durableTask__maxConcurrentActivityFunctions" = var.MAX_CONCURRENT_ACTIVITY_FUNCTIONS
 
+    "AtlasDataState:CronSchedule" = var.ATLAS_DATA_STATE_CRON_SCHEDULE
+
     "AtlasFunction:AzureStorage:MatchingConnectionString"                 = local.kv_ref["azure-storage-connection-string"]
     "AtlasFunction:AzureStorage:MatchingResultsBlobContainer"             = module.matching_algorithm.azure_storage.search_results_container
     "AtlasFunction:AzureStorage:RepeatSearchMatchingResultsBlobContainer" = module.repeat_search.storage.repeat_search_matching_results_container_name

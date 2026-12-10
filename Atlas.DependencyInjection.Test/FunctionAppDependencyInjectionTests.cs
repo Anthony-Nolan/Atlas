@@ -1,6 +1,7 @@
 using System.Reflection;
 using Atlas.Common.ApplicationInsights;
 using Atlas.DonorImport.ApplicationInsights;
+using Atlas.Functions.ApplicationInsights;
 using Atlas.MatchingAlgorithm.ApplicationInsights;
 using Atlas.MatchPrediction.ExternalInterface.Settings;
 using Atlas.SearchTracking.Common.ApplicationInsights;
@@ -64,6 +65,10 @@ internal class FunctionAppDependencyInjectionTests
     /// <summary>The apps that send data refresh events to Application Insights.</summary>
     private static IEnumerable<TestCaseData> DataRefreshApps() =>
         FunctionApps().Where(testCase => testCase.Arguments[0] is FunctionApp { Name: "DataRefresh" });
+
+    /// <summary>The apps that send the Atlas data state event to Application Insights.</summary>
+    private static IEnumerable<TestCaseData> DataStateApps() =>
+        FunctionApps().Where(testCase => testCase.Arguments[0] is FunctionApp { Name: "Functions" });
 
     [TestCaseSource(nameof(FunctionApps))]
     public void ServiceProvider_IsValid(FunctionApp app)
@@ -200,6 +205,19 @@ internal class FunctionAppDependencyInjectionTests
         var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
 
         initializers.Should().ContainSingle(initializer => initializer is DataRefreshEventsTelemetryInitializer);
+    }
+
+    /// <summary>
+    /// Without the initializer, sampling can drop an hourly Atlas data state event, and a reader of the latest state gets an older one.
+    /// </summary>
+    [TestCaseSource(nameof(DataStateApps))]
+    public void TelemetryConfiguration_OfFunctionsApp_HasTheAtlasDataStateEventInitializer(FunctionApp app)
+    {
+        using var host = BuildHost(app);
+
+        var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
+
+        initializers.Should().ContainSingle(initializer => initializer is AtlasDataStateTelemetryInitializer);
     }
 
     private static IHost BuildHost(FunctionApp app, Action<Dictionary<string, string?>>? changeSettings = null) =>

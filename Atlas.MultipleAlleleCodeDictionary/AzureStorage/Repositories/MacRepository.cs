@@ -31,6 +31,17 @@ namespace Atlas.MultipleAlleleCodeDictionary.AzureStorage.Repositories
         public IAsyncEnumerable<Mac> StreamAllMacs();
 
         public Task TruncateMacTable();
+
+        /// <summary>
+        /// Upserts the <see cref="LastSuccessfulMacImportMetadataEntity"/>, so that the server sets its timestamp to now.
+        /// </summary>
+        public Task RecordSuccessfulImport();
+
+        /// <returns>
+        /// The timestamp of the <see cref="LastSuccessfulMacImportMetadataEntity"/>: the end of the last successful import. Null
+        /// when no import has recorded its success.
+        /// </returns>
+        public Task<DateTimeOffset?> GetLastSuccessfulImportTime();
     }
 
     internal class MacRepository : IMacRepository
@@ -103,6 +114,24 @@ namespace Atlas.MultipleAlleleCodeDictionary.AzureStorage.Repositories
             {
                 yield return new Mac(entity);
             }
+        }
+
+        /// <inheritdoc />
+        public async Task RecordSuccessfulImport()
+        {
+            var table = await tableProvider.GetTable();
+            await table.UpsertEntityAsync(new LastSuccessfulMacImportMetadataEntity(), TableUpdateMode.Replace);
+        }
+
+        /// <inheritdoc />
+        public async Task<DateTimeOffset?> GetLastSuccessfulImportTime()
+        {
+            var table = await tableProvider.GetTable();
+            var metadataEntity = await table.GetByPartitionAndRowKey<LastSuccessfulMacImportMetadataEntity>(
+                LastStoredMacMetadataEntity.MetadataPartitionKey,
+                LastSuccessfulMacImportMetadataEntity.LastSuccessfulImportRowKey);
+
+            return metadataEntity?.Timestamp;
         }
 
         private async Task StoreLatestMacRecord(string latestMac)
