@@ -30,6 +30,7 @@ public class PausedDataRefreshResolverTests
     private IDataRefreshCompletionNotifier completionNotifier;
     private IDonorGenotypePrecomputationRunCanceller precomputationRunCanceller;
     private IDataRefreshManualDecisionEvents manualDecisionEvents;
+    private IDataRefreshEvents dataRefreshEvents;
     private DataRefreshSettings dataRefreshSettings;
     private DateTimeOffset now;
     private DataRefreshRecord pausedRecord;
@@ -45,6 +46,7 @@ public class PausedDataRefreshResolverTests
         completionNotifier = Substitute.For<IDataRefreshCompletionNotifier>();
         precomputationRunCanceller = Substitute.For<IDonorGenotypePrecomputationRunCanceller>();
         manualDecisionEvents = Substitute.For<IDataRefreshManualDecisionEvents>();
+        dataRefreshEvents = Substitute.For<IDataRefreshEvents>();
         dataRefreshSettings = fixture.Create<DataRefreshSettings>();
         now = fixture.Create<DateTimeOffset>();
 
@@ -63,6 +65,7 @@ public class PausedDataRefreshResolverTests
             completionNotifier,
             precomputationRunCanceller,
             manualDecisionEvents,
+            dataRefreshEvents,
             dataRefreshSettings,
             new InstantTimeProvider(now),
             NullLogger<PausedDataRefreshResolver>.Instance);
@@ -247,6 +250,44 @@ public class PausedDataRefreshResolverTests
 
         resolution.Outcome.Should().Be(PausedDataRefreshResolutionOutcome.Accepted);
         await precomputationRunCanceller.Received(1).CancelRun(pausedRecord);
+    }
+
+    #endregion
+
+    #region The completed event
+
+    [Test]
+    public async Task Resolve_WithFail_SendsFailedEvent_WithManualDecisionAndDecisionTime()
+    {
+        await resolver.Resolve(Request(DataRefreshManualDecision.Fail));
+
+        dataRefreshEvents.Received(1).RefreshFailed(pausedRecord, now.UtcDateTime, DataRefreshFailureType.ManualDecision);
+        dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshSucceeded(default, default, default);
+    }
+
+    [TestCase(DataRefreshManualDecision.Complete)]
+    [TestCase(DataRefreshManualDecision.RetryFailedBatches)]
+    public async Task Resolve_WithCompleteOrRetry_SendsNoCompletedEvent(DataRefreshManualDecision decision)
+    {
+        await resolver.Resolve(Request(decision));
+
+        ShouldHaveSentNoCompletedEvent();
+    }
+
+    [Test]
+    public async Task Resolve_WhenDecisionIsRefused_SendsNoCompletedEvent([Values] DataRefreshManualDecision decision)
+    {
+        dataRefreshHistoryRepository.TryTakeManualDecision(default, default, default, default).ReturnsForAnyArgs(false);
+
+        await resolver.Resolve(Request(decision));
+
+        ShouldHaveSentNoCompletedEvent();
+    }
+
+    private void ShouldHaveSentNoCompletedEvent()
+    {
+        dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshSucceeded(default, default, default);
+        dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshFailed(default, default, default, default);
     }
 
     #endregion

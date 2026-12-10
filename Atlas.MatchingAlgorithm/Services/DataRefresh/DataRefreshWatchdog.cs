@@ -39,7 +39,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         /// Distinct from anything the ordinary request path emits, because a stall is otherwise invisible: the record it
         /// leaves behind looks exactly like one that is legitimately still running.
         /// </summary>
-        private const string StallRecoveredEventName = "Data refresh stall auto-recovered";
+        internal const string StallRecoveredEventName = "Data refresh stall auto-recovered";
 
         private readonly IDataRefreshHistoryRepository dataRefreshHistoryRepository;
         private readonly IDataRefreshServiceBusClient serviceBusClient;

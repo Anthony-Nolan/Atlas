@@ -70,6 +70,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         private readonly IDonorGenotypePrecomputationRunCanceller precomputationRunCanceller;
         private readonly IServiceScopeFactory serviceScopeFactory;
         private readonly IDataRefreshManualDecisionEvents manualDecisionEvents;
+        private readonly IDataRefreshEvents dataRefreshEvents;
 
         public DataRefreshOrchestrator(
             IMatchingAlgorithmImportLogger logger,
@@ -83,9 +84,11 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             IDataRefreshCompletionNotifier dataRefreshCompletionNotifier,
             IDonorGenotypePrecomputationRunCanceller precomputationRunCanceller,
             IServiceScopeFactory serviceScopeFactory,
-            IDataRefreshManualDecisionEvents manualDecisionEvents)
+            IDataRefreshManualDecisionEvents manualDecisionEvents,
+            IDataRefreshEvents dataRefreshEvents)
         {
             this.manualDecisionEvents = manualDecisionEvents;
+            this.dataRefreshEvents = dataRefreshEvents;
             this.logger = logger;
             this.dataRefreshSettings = dataRefreshSettings;
             this.activeDatabaseProvider = activeDatabaseProvider;
@@ -568,7 +571,9 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
                 }
 
                 var previouslyActiveDatabase = azureDatabaseNameProvider.GetDatabaseName(activeDatabaseProvider.GetActiveDatabase());
-                await MarkDataHistoryRecordAsComplete(dataRefreshRecordId, true, result.HlaNomenclatureVersion);
+                var refreshEndUtc = DateTime.UtcNow;
+                await MarkDataHistoryRecordAsComplete(dataRefreshRecordId, true, result.HlaNomenclatureVersion, refreshEndUtc);
+                dataRefreshEvents.RefreshSucceeded(incompleteJob, result.HlaNomenclatureVersion, refreshEndUtc);
                 await ScaleDownDatabaseToDormantLevel(dataRefreshRecordId, previouslyActiveDatabase);
                 await NotifyOfCompletion(dataRefreshRecordId, true);
                 logger.SendTrace("Data Refresh Succeeded.");
@@ -605,7 +610,10 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
                 // Close the record before the notifications. If a notification failed first, the record would stay open, and the
                 // next delivery of the request would claim it and run the failed refresh again. The close also clears the manual
                 // decision state.
-                await MarkDataHistoryRecordAsComplete(dataRefreshRecordId, false, null);
+                var refreshEndUtc = DateTime.UtcNow;
+                await MarkDataHistoryRecordAsComplete(dataRefreshRecordId, false, null, refreshEndUtc);
+                // The runner updates this same tracked record, so it has the HLA version once the run has read it.
+                dataRefreshEvents.RefreshFailed(incompleteJob, refreshEndUtc, DataRefreshFailureType.Error, e);
                 await NotifyOfCompletion(dataRefreshRecordId, false);
 
                 // Only here: after a SqlException the request is delivered again and the stage continues its run, and after a lost
@@ -674,9 +682,9 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             }
         }
 
-        private async Task MarkDataHistoryRecordAsComplete(int recordId, bool wasSuccess, string wmdaHlaNomenclatureVersion)
+        private async Task MarkDataHistoryRecordAsComplete(int recordId, bool wasSuccess, string wmdaHlaNomenclatureVersion, DateTime refreshEndUtc)
         {
-            await dataRefreshHistoryRepository.CloseRecord(recordId, wasSuccess, wmdaHlaNomenclatureVersion, DateTime.UtcNow);
+            await dataRefreshHistoryRepository.CloseRecord(recordId, wasSuccess, wmdaHlaNomenclatureVersion, refreshEndUtc);
         }
     }
 }
