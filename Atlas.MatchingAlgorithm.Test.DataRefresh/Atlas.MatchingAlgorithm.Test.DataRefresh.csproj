@@ -2,8 +2,8 @@
 
   <!--
     Runs the Data Refresh function app and the precompute worker in this process, against SQL Server, Azurite, Redis and the
-    Service Bus emulator in containers. Not run by the Atlas build: the E2E test pipeline runs it against the build output of
-    the Atlas build it tests. See README.md in this folder.
+    Service Bus emulator in containers. The Atlas build runs only the tests that need no containers: the E2E test pipeline
+    runs the others against the build output of the Atlas build it tests. See README.md in this folder.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

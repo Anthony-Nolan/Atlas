@@ -30,6 +30,10 @@ Each test takes 2 to 3 minutes, mostly the migrations of the five databases and 
   - Timer triggers: their six-field CRON schedules, without overlap.
   - HTTP triggers: invoked by the test (`InvokeHttp`).
 - **Precompute worker**: `WebApplicationFactory` over its `Program`, with its `appsettings.json` and the test settings on top.
+  It takes 4 batches at a time, as Terraform deploys it (`MATCHING_PRECOMPUTE_WORKER_MAX_CONCURRENT_CALLS`); the broken worker
+  of `FailedPrecomputationBatchesTests` takes one at a time, so that it fails exactly the batches it should.
+- The settings are the apps' local defaults (`local.settings.template.json`, `appsettings.json`), with the test settings on
+  top: not the values Terraform deploys, except where a test setting says so.
 - Both use the file-backed HLA Metadata Dictionary (version 3330) and MAC dictionary of the tests, and write their telemetry to one
   log file per app, which is attached to the test result.
 - Settings are read once, as in Azure. To change a setting of an app, as support would, a test restarts its host.
@@ -37,6 +41,8 @@ Each test takes 2 to 3 minutes, mostly the migrations of the five databases and 
 ## Data
 
 Each test creates its own databases (prefix `InProcessTests:DatabaseNamePrefix`) and topics, and removes them at the end.
+The database names are the same in each run, and each test empties Redis: do only one test run at a time against a SQL
+Server and a Redis.
 It seeds 40 donors into the donor store, typed from two haplotypes, and a global haplotype frequency set of those two haplotypes.
 A and B are typed at the first field (XX codes): the precomputation stores genotype sets only for typings that are ambiguous at
 small g group level.
@@ -56,7 +62,7 @@ small g group level.
 - The Azure Functions host itself: its trigger bindings, scaling, and the real `host.json` behaviour beyond the lock renewal,
   concurrency and auto-completion; and the function invocation telemetry of `ConfigureFunctionsApplicationInsights`.
 - Azure SQL scaling of the transient databases (`AzureManagement:Database:ServerName` is "local", so nothing is scaled).
-- Managed identities, Key Vault references and the deployed app settings.
+- Managed identities, Key Vault references and the app settings that Terraform deploys (beyond the worker's concurrency).
 - The WMDA download of HLA nomenclature: the dictionary is file-backed, at version 3330.
 - The donor import that fills the donor store: the donors are written straight to the database.
 - Volume: a few dozen donors, not a registry.

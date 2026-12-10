@@ -16,7 +16,7 @@ namespace Atlas.MatchingAlgorithm.Test.DataRefresh.Hosting;
 
 /// <summary>
 /// The Data Refresh function app in the test process: the services its <c>Program</c> registers (through the same
-/// <c>Startup</c> methods), the settings it is deployed with, and the trigger adapter in place of the Functions host. The
+/// <c>Startup</c> methods), its local settings template, and the trigger adapter in place of the Functions host. The
 /// settings are read once, when the host is built, as in Azure: a test that needs other settings builds another host.
 /// <para>
 /// Not registered, because they need the Functions host: <c>ConfigureFunctionsApplicationInsights</c> (the function
@@ -67,7 +67,6 @@ internal sealed class DataRefreshFunctionsHost : IAsyncDisposable
 
         var host = new HostBuilder()
             .ConfigureAppConfiguration(builder => builder.AddConfiguration(configuration))
-            .ConfigureLogging(DataRefreshStartup.ConfigureLogging)
             .ConfigureServices(services =>
             {
                 // As the app's Program.
@@ -92,6 +91,9 @@ internal sealed class DataRefreshFunctionsHost : IAsyncDisposable
                     sp.GetRequiredService<ILogger<FunctionTriggerAdapter>>()));
                 services.AddHostedService(sp => sp.GetRequiredService<FunctionTriggerAdapter>());
             })
+            // After ConfigureServices, as in the app's Program: it removes the filter rule of the Application Insights
+            // logger that AddApplicationInsightsTelemetryWorkerService adds, and the filter options are configured in order.
+            .ConfigureLogging(DataRefreshStartup.ConfigureLogging)
             // Not ValidateOnBuild: the MVC services that the app registers for its HTTP results need the web host of the
             // Functions host to be validated. Atlas.DependencyInjection.Test validates the registrations of the app.
             .UseDefaultServiceProvider(options => options.ValidateScopes = true)
@@ -123,10 +125,12 @@ internal sealed class DataRefreshFunctionsHost : IAsyncDisposable
     {
         var template = JObject.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, AppFolder, "local.settings.template.json")));
 
+        // The explicit conversion uses the invariant culture: ToString() can write 0.001 as "0,001", which the
+        // configuration binder cannot read.
         var values = ((JObject)template["Values"])!.Properties()
-            .Select(property => new KeyValuePair<string, string>(property.Name, property.Value.ToString()));
+            .Select(property => new KeyValuePair<string, string>(property.Name, (string)property.Value));
         var connectionStrings = ((JObject)template["ConnectionStrings"])!.Properties()
-            .Select(property => new KeyValuePair<string, string>($"ConnectionStrings:{property.Name}", property.Value.ToString()));
+            .Select(property => new KeyValuePair<string, string>($"ConnectionStrings:{property.Name}", (string)property.Value));
 
         return values.Concat(connectionStrings);
     }

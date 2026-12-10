@@ -83,7 +83,8 @@ internal sealed class TestServiceBus
 
         await CreateSubscription(DataRefreshRequestsTopic, DataRefreshSubscription, settings.MaxDeliveryCount, deadLetterOnExpiry: false);
         // Dead-lettered on expiry too, as terraform sets it: otherwise an expired batch message leaves its batch requested forever.
-        await CreateSubscription(PrecomputationRequestsTopic, PrecomputationSubscription, settings.PrecomputationMaxDeliveryCount, deadLetterOnExpiry: true);
+        await CreateSubscription(
+            PrecomputationRequestsTopic, PrecomputationSubscription, settings.PrecomputationMaxDeliveryCount, deadLetterOnExpiry: true);
         await CreateSubscription(UpdatedSearchableDonorsTopic, TransientASubscription, settings.MaxDeliveryCount, deadLetterOnExpiry: true);
         await CreateSubscription(UpdatedSearchableDonorsTopic, TransientBSubscription, settings.MaxDeliveryCount, deadLetterOnExpiry: true);
 

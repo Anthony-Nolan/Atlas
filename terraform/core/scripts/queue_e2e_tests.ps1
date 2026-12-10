@@ -38,7 +38,8 @@
 
 .PARAMETER AtlasBuildId
     Id of the deployed Atlas build, e.g. $(Build.BuildId). The E2E run's in-process Data Refresh tests then come from
-    this build, so they test the code that was deployed; without it they come from the latest build of master.
+    this build, so they test the code that was deployed. Without it the E2E pipeline takes the build of the last
+    successful DEV deployment (Atlas is deployed only by the release).
 
 .PARAMETER DryRun
     Waits for the health checks and lists the runs, but does not cancel, queue or tag anything.

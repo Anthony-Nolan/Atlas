@@ -53,11 +53,15 @@ internal class FailedPrecomputationBatchesTests
         var dataRefreshSettings = environment.DataRefreshSettings();
         dataRefreshSettings["DataRefresh:Precompute:GroupsPerBatch"] = scenario.GroupsPerBatch.ToString();
         dataRefreshSettings["DataRefresh:Precompute:MaxBatchRetries"] = "0";
-        dataRefreshSettings["DataRefresh:Precompute:MaxFailedDonorFraction"] = scenario.MaxFailedDonorFraction.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        dataRefreshSettings["DataRefresh:Precompute:MaxFailedDonorFraction"] =
+            scenario.MaxFailedDonorFraction.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var dataRefresh = await environment.StartDataRefresh(dataRefreshSettings);
 
         var workerSettings = environment.PrecomputeWorkerSettings();
-        var brokenWorker = environment.StartPrecomputeWorker(workerSettings, BrokenPrecomputeWorker.Services(scenario.FailedBatchCount));
+        // One batch at a time: the broken worker counts a failed batch only when the batch ends, so with batches in
+        // parallel it could fail more than FailedBatchCount of them.
+        var brokenWorkerSettings = new Dictionary<string, string>(workerSettings) { ["PrecomputeWorker:MaxConcurrentCalls"] = "1" };
+        var brokenWorker = environment.StartPrecomputeWorker(brokenWorkerSettings, BrokenPrecomputeWorker.Services(scenario.FailedBatchCount));
 
         var response = await dataRefresh.Adapter.InvokeHttp(
             "SubmitDataRefreshRequestManual",

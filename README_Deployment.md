@@ -401,7 +401,10 @@ A release stage can queue that pipeline once it has deployed, so a regression is
 3. It queues a run of the E2E pipeline (`-PipelineId`, branch `-PipelineBranch`, `refs/heads/main` by default) for `-RequestedForId`,
    so that person gets Azure DevOps's "Build completes" email, and adds `-Tags`, plus `atlas-commit-<commit>` from `-Commit`.
    With `-AtlasBuildId`, the run gets the deployed build's id as its `atlasBuildId` parameter, and its in-process Data Refresh
-   tests run from the "Tests" artifact of that build (see `Atlas.MatchingAlgorithm.Test.DataRefresh/README.md`).
+   tests run from the "Tests" artifact of that build (see `Atlas.MatchingAlgorithm.Test.DataRefresh/README.md`). Pass
+   `-AtlasBuildId` only when the E2E pipeline declares the `atlasBuildId` parameter.
+   Without it (e.g. a manual or scheduled run), the E2E pipeline takes the build of the last successful DEV deployment:
+   Atlas is deployed only by the release, so that is the build running on DEV.
 
 `-DryRun` waits for the health checks and lists the runs, but cancels, queues and tags nothing.
 
