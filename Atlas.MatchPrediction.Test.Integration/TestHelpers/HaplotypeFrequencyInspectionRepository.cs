@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
 using Atlas.Common.Utils.Extensions;
@@ -20,6 +21,9 @@ namespace Atlas.MatchPrediction.Test.Integration.TestHelpers
 
         /// <summary>Makes the set as from an import before content hashes.</summary>
         Task ClearContentHash(int setId);
+
+        /// <summary>Deletes the set rows. Only for sets with no frequency rows.</summary>
+        Task DeleteSets(IReadOnlyCollection<int> setIds);
     }
 
     internal class HaplotypeFrequencyInspectionRepository : IHaplotypeFrequencyInspectionRepository
@@ -97,6 +101,15 @@ namespace Atlas.MatchPrediction.Test.Integration.TestHelpers
             await using (var conn = new SqlConnection(connectionString))
             {
                 await conn.ExecuteAsync(sql, new { setId });
+            }
+        }
+
+        public async Task DeleteSets(IReadOnlyCollection<int> setIds)
+        {
+            var sql = $"DELETE FROM {HaplotypeFrequencySet.QualifiedTableName} WHERE Id IN @{nameof(setIds)}";
+            await using (var conn = new SqlConnection(connectionString))
+            {
+                await conn.ExecuteAsync(sql, new { setIds });
             }
         }
     }

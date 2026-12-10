@@ -733,6 +733,78 @@ The annotations do not have the Atlas version. The version of a release is the `
 markers.
 
 
+## Atlas data state
+
+The data refresh, the MAC import and the haplotype frequency set import keep their results only in SQL and Table Storage.
+Application Insights keeps logs for a limited time, so the log of the last refresh or import can be gone. So the timer
+`RecordAtlasDataState` of the Atlas functions app (`<ENV>-ATLAS-FUNCTIONS`) sends the custom event `Atlas data state` every
+hour (`ATLAS_DATA_STATE_CRON_SCHEDULE`, default `0 0 * * * *`, app setting `AtlasDataState:CronSchedule`), with these
+properties:
+
+| Property | What it is |
+|----------|------------|
+| `ActiveDatabase` | The transient matching database that search reads: `A` or `B`. It is the `Database` of the last successful data refresh record. After a hot swap, the latest event can show the old database until the next run of the timer (one hour with the default schedule). |
+| `DataRefreshRecordId` | The `Id` of that record in `[MatchingAlgorithmPersistent].[DataRefreshHistory]`. |
+| `HlaNomenclatureVersion` | The HLA nomenclature version of that record: the version that search uses, for example `3640`. Each haplotype frequency set has its own version, which the event does not include. |
+| `LastSuccessfulDataRefreshUtc` | The `RefreshEndUtc` of that record: the time of the hot swap. |
+| `LatestPublishedHlaNomenclatureVersion` | The latest stable IMGT/HLA version, for example `3650`. The app reads it from the file `Allelelist_history.txt` (about 29 MB) at `HlaMetadataDictionary:HlaNomenclatureSourceUrl`, as the data refresh does. Each instance of the app keeps the value for up to one day, so it downloads the file about once a day, and a new version can show up to one day late. If the read fails, the app logs the exception as a Warning, and sends the event without this property. |
+| `LastSuccessfulMacImportUtc` | The end of the last successful MAC import, also of an import that found no new MACs. It is the `Timestamp` of the row `Metadata/LastSuccessfulImport` in the MAC table (`AtlasMultipleAlleleCodes`). The import writes this row at the end of each successful run. |
+| `LastHaplotypeFrequencySetImportUtc` | The latest `DateTimeAdded` of the active haplotype frequency sets: the start of the import of the newest set in use. A failed import leaves an inactive set, and does not change this value. A rollback with SQL can move it back to an older set. |
+
+The times are in UTC, in the ISO 8601 round-trip format, for example `2026-12-10T14:00:00.1234567Z`.
+
+The event leaves out each value that does not exist:
+
+- With no successful data refresh: the four values of the refresh record, and `LatestPublishedHlaNomenclatureVersion`. The app reads the latest version through the HLA Metadata Dictionary of the active version, and there is no active version before the first successful refresh. This occurs only on a new installation.
+- Before the first successful MAC import after the release of 4.2.0: `LastSuccessfulMacImportUtc`.
+- With no active haplotype frequency set: `LastHaplotypeFrequencySetImportUtc`.
+
+If the app cannot read the persistent database, the match prediction database or the MAC table, the run fails, and the app
+sends no event for that hour. The function logs the exception. The next run tries again.
+
+The event has no patient information. Sampling does not drop the event. The app sends the event at the `Info` level, so an app
+whose `ApplicationInsights:LogLevel` is above `Info` sends no event.
+
+The timer also runs locally. It reads the local SQL Server and Azurite, and it downloads `Allelelist_history.txt` from
+`HlaMetadataDictionary:HlaNomenclatureSourceUrl`.
+
+The latest event:
+
+```kusto
+customEvents
+| where timestamp > ago(1d)
+| where name == "Atlas data state"
+| top 1 by timestamp desc
+| project timestamp,
+    ActiveDatabase = tostring(customDimensions.ActiveDatabase),
+    DataRefreshRecordId = tostring(customDimensions.DataRefreshRecordId),
+    HlaNomenclatureVersion = tostring(customDimensions.HlaNomenclatureVersion),
+    LastSuccessfulDataRefreshUtc = todatetime(customDimensions.LastSuccessfulDataRefreshUtc),
+    LatestPublishedHlaNomenclatureVersion = tostring(customDimensions.LatestPublishedHlaNomenclatureVersion),
+    LastSuccessfulMacImportUtc = todatetime(customDimensions.LastSuccessfulMacImportUtc),
+    LastHaplotypeFrequencySetImportUtc = todatetime(customDimensions.LastHaplotypeFrequencySetImportUtc)
+```
+
+To compare the event with the stores:
+
+```sql
+-- Persistent database: ActiveDatabase, DataRefreshRecordId, HlaNomenclatureVersion and LastSuccessfulDataRefreshUtc.
+SELECT TOP 1 Id, [Database], HlaNomenclatureVersion, RefreshEndUtc
+FROM [MatchingAlgorithmPersistent].[DataRefreshHistory]
+WHERE WasSuccessful = 1 AND RefreshEndUtc IS NOT NULL
+ORDER BY RefreshEndUtc DESC
+```
+
+```sql
+-- Match prediction database: LastHaplotypeFrequencySetImportUtc. The value can have an offset; the event gives it in UTC.
+SELECT MAX(DateTimeAdded) FROM [MatchPrediction].[HaplotypeFrequencySets] WHERE Active = 1
+```
+
+For `LastSuccessfulMacImportUtc`, open the `AtlasMultipleAlleleCodes` table, for example with Azure Storage Explorer, and read
+the `Timestamp` of the row with `PartitionKey` `Metadata` and `RowKey` `LastSuccessfulImport`. Do not use the row
+`Metadata/LastImported`: it changes only when the import stores new MACs.
+
+
 ## Search
 
 ### Search error - "donor id not found"

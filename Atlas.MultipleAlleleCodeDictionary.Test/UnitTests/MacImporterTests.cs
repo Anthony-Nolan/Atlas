@@ -12,7 +12,11 @@ using NUnit.Framework;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Atlas.Common.AzureStorage.TableStorage;
 using Atlas.Common.Notifications;
+using AutoFixture;
+using AwesomeAssertions;
+using Azure.Data.Tables;
 using NSubstitute.ExceptionExtensions;
 
 namespace Atlas.MultipleAlleleCodeDictionary.Test.UnitTests
@@ -25,12 +29,14 @@ namespace Atlas.MultipleAlleleCodeDictionary.Test.UnitTests
         private IMacRepository mockRepository;
         private IAtlasLogger mockLogger;
         private INotificationSender mockNotificationSender;
+        private Fixture fixture;
 
         [SetUp]
         public void Setup()
         {
             TestStackTraceHelper.CatchAndRethrowWithStackTraceInExceptionMessage(() =>
             {
+                fixture = new Fixture();
                 mockFetcher = Substitute.For<IMacFetcher>();
                 mockRepository = Substitute.For<IMacRepository>();
                 mockLogger = Substitute.For<IAtlasLogger>();
@@ -83,6 +89,66 @@ namespace Atlas.MultipleAlleleCodeDictionary.Test.UnitTests
             {
                 await mockNotificationSender.ReceivedWithAnyArgs().SendAlert(default, default, default, default);
             }
+        }
+
+        [Test]
+        public async Task ImportMacs_WithNewMacs_RecordsTheSuccessfulImportAfterItStoresTheMacs()
+        {
+            var newMacs = MacBuilder.New.Build(3).ToList();
+            mockFetcher.FetchAndLazilyParseMacsSince(default).ReturnsForAnyArgs(newMacs.ToAsyncEnumerable());
+
+            await macImporter.ImportLatestMacs();
+
+            Received.InOrder(() =>
+            {
+                mockRepository.InsertMacs(Arg.Any<IEnumerable<Mac>>());
+                mockRepository.RecordSuccessfulImport();
+            });
+        }
+
+        [Test]
+        public async Task ImportMacs_WithNoNewMacs_RecordsTheSuccessfulImport()
+        {
+            mockFetcher.FetchAndLazilyParseMacsSince(default).ReturnsForAnyArgs(AsyncEnumerable.Empty<Mac>());
+
+            await macImporter.ImportLatestMacs();
+
+            await mockRepository.Received(1).RecordSuccessfulImport();
+        }
+
+        [Test]
+        public async Task ImportMacs_WhenTheMacsAreStoredAfterTheMetadataIsSyncedAgain_RecordsTheSuccessfulImport()
+        {
+            mockRepository.InsertMacs(default).ReturnsForAnyArgs(
+                Task.FromException(new AzureTableBatchInsertException(Array.Empty<ITableEntity>(), new Exception())),
+                Task.CompletedTask);
+
+            await macImporter.ImportLatestMacs();
+
+            await mockRepository.Received(1).GetLastMacEntry(true);
+            await mockRepository.Received(1).RecordSuccessfulImport();
+        }
+
+        [Test]
+        public async Task ImportMacs_OnFailure_DoesNotRecordASuccessfulImport()
+        {
+            mockRepository.InsertMacs(default).ThrowsForAnyArgs(new Exception());
+
+            var act = () => macImporter.ImportLatestMacs();
+
+            await act.Should().ThrowAsync<Exception>();
+            await mockRepository.DidNotReceive().RecordSuccessfulImport();
+        }
+
+        [Test]
+        public async Task GetLastSuccessfulImportTime_ReturnsTheTimeThatTheRepositoryReads()
+        {
+            var lastSuccessfulImportTime = fixture.Create<DateTimeOffset>();
+            mockRepository.GetLastSuccessfulImportTime().Returns(lastSuccessfulImportTime);
+
+            var result = await macImporter.GetLastSuccessfulImportTime();
+
+            result.Should().Be(lastSuccessfulImportTime);
         }
     }
 }

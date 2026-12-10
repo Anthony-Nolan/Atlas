@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -39,6 +40,12 @@ namespace Atlas.MatchPrediction.Data.Repositories
         Task<IReadOnlyList<int>> GetIdsOfSetsWithNoContentHash();
 
         Task<HaplotypeFrequencySetContentHashCounts> GetContentHashCounts();
+
+        /// <summary>
+        /// The latest <see cref="HaplotypeFrequencySet.DateTimeAdded"/> of the active sets: the start of the import of the newest set
+        /// in use. Null when no set is active.
+        /// </summary>
+        Task<DateTimeOffset?> GetLatestActiveSetDateTimeAdded();
     }
 
     public class HaplotypeFrequencySetRepository : IHaplotypeFrequencySetRepository
@@ -178,6 +185,17 @@ namespace Atlas.MatchPrediction.Data.Repositories
                         .Select(set => set.ContentHash)
                         .Distinct()
                         .CountAsync());
+            }
+        }
+
+        /// <inheritdoc />
+        public async Task<DateTimeOffset?> GetLatestActiveSetDateTimeAdded()
+        {
+            await using (var context = NewContext())
+            {
+                return await context.HaplotypeFrequencySets
+                    .Where(set => set.Active)
+                    .MaxAsync(set => (DateTimeOffset?)set.DateTimeAdded);
             }
         }
     }
