@@ -623,6 +623,12 @@ When the data refresh sends the events, and when not:
   attempt ran the stage to its end. Then it skips the stage.
 - The duration of a stage is the time of this attempt only. For a stage with the `ExecutionMode` `Continuation`, it does
   not include the earlier attempts. The record does not keep the start time of a stage.
+- The `ExecutionMode` `Continuation` means only that an earlier attempt completed the previous stage, and not this one.
+  It does not mean that the stage goes on from where the earlier attempt stopped:
+  - `DonorHlaProcessing` goes on from the last donor that an earlier attempt processed.
+  - `DonorGenotypePrecomputation` (stage 65) goes on from its run, in both modes.
+  - `DonorImport` deletes all the donors and imports them all again. Its `DurationMs` is the time of a full import.
+  - The other stages run again in full.
 - The duration of the refresh goes from `RefreshRequestedUtc` to `RefreshEndUtc` of the record. It includes all the
   attempts and the pauses.
 - Each closed record normally has one `Data refresh completed` event. A cleanup in the short time between the end of a
