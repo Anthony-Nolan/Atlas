@@ -14,9 +14,10 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh;
 /// resume. Query: <c>customEvents | where name startswith "Data refresh"</c>.
 /// </summary>
 /// <remarks>
-/// The events can be sampled. The worker sends them with its own Application Insights SDK, which has adaptive sampling on by
-/// default. The sampling settings in host.json apply only to the Functions host, not to the worker. So the paused alert is the
-/// main signal; these events give a trail.
+/// Sampling does not drop the events. The worker sends them with its own Application Insights SDK, which has adaptive sampling
+/// on by default, and the sampling settings in host.json apply only to the Functions host. So
+/// <see cref="Atlas.MatchingAlgorithm.ApplicationInsights.DataRefreshEventsTelemetryInitializer"/> keeps them out of the sampling
+/// of the worker's SDK.
 /// </remarks>
 public interface IDataRefreshManualDecisionEvents
 {

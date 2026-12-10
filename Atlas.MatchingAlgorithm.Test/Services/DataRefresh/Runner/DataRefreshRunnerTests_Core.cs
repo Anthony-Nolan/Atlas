@@ -25,6 +25,7 @@ using Atlas.MatchingAlgorithm.Test.TestHelpers.Builders.DataRefresh;
 using Atlas.Common.Test.SharedTestHelpers.Builders;
 using AutoFixture;
 using AwesomeAssertions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NUnit.Framework;
@@ -50,6 +51,8 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh.Runner
         private IDataRefreshHistoryRepository dataRefreshHistoryRepository;
         private IDataRefreshManualDecisionEvents manualDecisionEvents;
         private DonorGenotypePrecomputationSwitchSettings precomputationSwitchSettings;
+        private IDataRefreshEvents dataRefreshEvents;
+        private FakeTimeProvider timeProvider;
 
         private IDataRefreshRunner dataRefreshRunner;
         private IMatchingAlgorithmImportLogger logger;
@@ -75,6 +78,8 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh.Runner
             dataRefreshHistoryRepository = Substitute.For<IDataRefreshHistoryRepository>();
             manualDecisionEvents = Substitute.For<IDataRefreshManualDecisionEvents>();
             precomputationSwitchSettings = new DonorGenotypePrecomputationSwitchSettings();
+            dataRefreshEvents = Substitute.For<IDataRefreshEvents>();
+            timeProvider = new FakeTimeProvider();
 
             dataRefreshHistoryRepository.GetRecord(default).ReturnsForAnyArgs(DataRefreshRecordBuilder.New.Build());
             transientRepositoryFactory.GetDonorImportRepository().Returns(donorImportRepository);
@@ -343,7 +348,9 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh.Runner
                 dataRefreshHistoryRepository,
                 new MatchingAlgorithmImportLoggingContext(),
                 manualDecisionEvents,
-                precomputationSwitchSettings
+                precomputationSwitchSettings,
+                dataRefreshEvents,
+                timeProvider
             );
         }
     }

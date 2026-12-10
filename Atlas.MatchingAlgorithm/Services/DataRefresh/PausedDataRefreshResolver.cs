@@ -26,7 +26,8 @@ public interface IPausedDataRefreshResolver
     /// Takes the decision with one compare-and-swap update of the record, which ends the pause.
     /// <see cref="DataRefreshManualDecision.Complete"/> and <see cref="DataRefreshManualDecision.RetryFailedBatches"/> are
     /// recorded on the record, and a refresh request is published: the resumed refresh applies the decision.
-    /// <see cref="DataRefreshManualDecision.Fail"/> closes the record as failed, then notifies, then cancels the run.
+    /// <see cref="DataRefreshManualDecision.Fail"/> closes the record as failed, then sends the "Data refresh completed" event, then
+    /// notifies, then cancels the run.
     /// </summary>
     /// <remarks>
     /// For Complete and RetryFailedBatches, only the persistent database is written, so the dormant database, which is
@@ -77,6 +78,7 @@ internal class PausedDataRefreshResolver : IPausedDataRefreshResolver
     private readonly IDataRefreshCompletionNotifier completionNotifier;
     private readonly IDonorGenotypePrecomputationRunCanceller precomputationRunCanceller;
     private readonly IDataRefreshManualDecisionEvents manualDecisionEvents;
+    private readonly IDataRefreshEvents dataRefreshEvents;
     private readonly DataRefreshSettings dataRefreshSettings;
     private readonly TimeProvider timeProvider;
     private readonly ILogger<PausedDataRefreshResolver> logger;
@@ -87,6 +89,7 @@ internal class PausedDataRefreshResolver : IPausedDataRefreshResolver
         IDataRefreshCompletionNotifier completionNotifier,
         IDonorGenotypePrecomputationRunCanceller precomputationRunCanceller,
         IDataRefreshManualDecisionEvents manualDecisionEvents,
+        IDataRefreshEvents dataRefreshEvents,
         DataRefreshSettings dataRefreshSettings,
         TimeProvider timeProvider,
         ILogger<PausedDataRefreshResolver> logger)
@@ -96,6 +99,7 @@ internal class PausedDataRefreshResolver : IPausedDataRefreshResolver
         this.completionNotifier = completionNotifier;
         this.precomputationRunCanceller = precomputationRunCanceller;
         this.manualDecisionEvents = manualDecisionEvents;
+        this.dataRefreshEvents = dataRefreshEvents;
         this.dataRefreshSettings = dataRefreshSettings;
         this.timeProvider = timeProvider;
         this.logger = logger;
@@ -135,7 +139,7 @@ internal class PausedDataRefreshResolver : IPausedDataRefreshResolver
             decision, recordId, record.AwaitingManualDecisionSinceUtc, decidedBy);
 
         return decision == DataRefreshManualDecision.Fail
-            ? await CloseAsFailed(record)
+            ? await CloseAsFailed(record, nowUtc)
             : await RequestTheResumedRefresh(recordId, decision);
     }
 
@@ -173,11 +177,15 @@ internal class PausedDataRefreshResolver : IPausedDataRefreshResolver
     }
 
     /// <summary>
-    /// The record is closed already. Notifies, then cancels the run: the same order as for a refresh that fails, and both
-    /// best effort, because the record holds the result.
+    /// The record is closed already. Sends the "Data refresh completed" event, then notifies, then cancels the run: the same
+    /// order as for a refresh that fails, and the last two best effort, because the record holds the result.
     /// </summary>
-    private async Task<PausedDataRefreshResolution> CloseAsFailed(DataRefreshRecord record)
+    /// <param name="record">The record as read before the decision: it has the requested time, the database and the HLA version.</param>
+    /// <param name="nowUtc">The time of the decision, which is the end time of the record.</param>
+    private async Task<PausedDataRefreshResolution> CloseAsFailed(DataRefreshRecord record, DateTime nowUtc)
     {
+        dataRefreshEvents.RefreshFailed(record, nowUtc, DataRefreshFailureType.ManualDecision);
+
         try
         {
             await completionNotifier.NotifyOfFailure(record.Id);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Atlas.Common.ApplicationInsights;
@@ -21,6 +22,7 @@ using Atlas.MatchingAlgorithm.Test.TestHelpers.Builders.DataRefresh;
 using Atlas.Common.Test.SharedTestHelpers.Builders;
 using AutoFixture;
 using AwesomeAssertions;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -41,6 +43,7 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
         private IDataRefreshCompletionNotifier dataRefreshCompletionNotifier;
         private IDonorGenotypePrecomputationRunCanceller precomputationRunCanceller;
         private IDataRefreshManualDecisionEvents manualDecisionEvents;
+        private IDataRefreshEvents dataRefreshEvents;
 
         private IServiceScopeFactory serviceScopeFactory;
 
@@ -65,6 +68,7 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
             dataRefreshCompletionNotifier = Substitute.For<IDataRefreshCompletionNotifier>();
             precomputationRunCanceller = Substitute.For<IDonorGenotypePrecomputationRunCanceller>();
             manualDecisionEvents = Substitute.For<IDataRefreshManualDecisionEvents>();
+            dataRefreshEvents = Substitute.For<IDataRefreshEvents>();
             serviceScopeFactory = BuildServiceScopeFactoryResolving(dataRefreshHistoryRepository);
 
             dataRefreshRunner.RefreshData(default, default).ReturnsForAnyArgs(DataRefreshRunResult.Completed(NewHlaVersion));
@@ -120,7 +124,8 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
                 dataRefreshCompletionNotifier,
                 precomputationRunCanceller,
                 serviceScopeFactory,
-                manualDecisionEvents
+                manualDecisionEvents,
+                dataRefreshEvents
             );
         }
 
@@ -972,6 +977,131 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
             dataRefreshRunner.RefreshData(default, default).ReturnsForAnyArgs(DataRefreshRunResult.Paused(report));
             dataRefreshHistoryRepository.TryPauseAndReleaseLease(default, default, default).ReturnsForAnyArgs(true);
             return report;
+        }
+
+        #endregion
+
+        #region The completed event
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenRefreshSucceeds_SendsSucceededEvent_WithEndTimeOfTheRecord()
+        {
+            var closedAt = CaptureTheEndTimeOfTheClose(wasSuccessful: true);
+
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
+
+            closedAt().Should().NotBeNull();
+            dataRefreshEvents.Received(1).RefreshSucceeded(IsTheDefaultRecord(), NewHlaVersion, closedAt().Value);
+            dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshFailed(default, default, default, default);
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenRefreshFails_SendsFailedEvent_WithErrorAndExceptionType()
+        {
+            var closedAt = CaptureTheEndTimeOfTheClose(wasSuccessful: false);
+            var exception = new InvalidOperationException(fixture.Create<string>());
+            dataRefreshRunner.RefreshData(Arg.Any<int>(), Arg.Any<CancellationToken>()).Throws(exception);
+
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
+
+            closedAt().Should().NotBeNull();
+            dataRefreshEvents.Received(1).RefreshFailed(IsTheDefaultRecord(), closedAt().Value, DataRefreshFailureType.Error, exception);
+            dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshSucceeded(default, default, default);
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenRefreshFailsAfterTheVersionRead_SendsFailedEvent_WithTheHlaVersionOfTheRun()
+        {
+            var hlaVersion = fixture.Create<string>();
+            dataRefreshRunner.RefreshData(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns<Task<DataRefreshRunResult>>(async _ =>
+            {
+                // As the runner does: it sets the version on the record that it reads in the same scope as the orchestrator.
+                var record = await dataRefreshHistoryRepository.GetRecord(DefaultRecordId);
+                record.HlaNomenclatureVersion = hlaVersion;
+                throw new InvalidOperationException(fixture.Create<string>());
+            });
+
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
+
+            dataRefreshEvents.Received(1).RefreshFailed(
+                Arg.Is<DataRefreshRecord>(r => r.Id == DefaultRecordId && r.HlaNomenclatureVersion == hlaVersion),
+                Arg.Any<DateTime>(),
+                DataRefreshFailureType.Error,
+                Arg.Any<InvalidOperationException>());
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenClosingAsSuccessfulThrows_SendsFailedEventOnly()
+        {
+            var exception = new TimeoutException(fixture.Create<string>());
+            dataRefreshHistoryRepository.CloseRecord(DefaultRecordId, true, Arg.Any<string>(), Arg.Any<DateTime>()).ThrowsAsync(exception);
+
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
+
+            dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshSucceeded(default, default, default);
+            dataRefreshEvents.Received(1).RefreshFailed(IsTheDefaultRecord(), Arg.Any<DateTime>(), DataRefreshFailureType.Error, exception);
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenRunStopsOnASqlError_SendsNoCompletedEvent()
+        {
+            // A SqlException has no public constructor. The request is delivered again, and the next delivery continues the record.
+            var sqlException = (SqlException)RuntimeHelpers.GetUninitializedObject(typeof(SqlException));
+            dataRefreshRunner.RefreshData(Arg.Any<int>(), Arg.Any<CancellationToken>()).Throws(sqlException);
+
+            await dataRefreshOrchestrator.Invoking(o => o.OrchestrateDataRefresh(DefaultRecordId)).Should().ThrowAsync<SqlException>();
+
+            ShouldHaveSentNoCompletedEvent();
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheHostShutsDownDuringTheRun_SendsNoCompletedEvent()
+        {
+            using var shutdown = new CancellationTokenSource();
+            GivenTheHostShutsDownDuringTheRun(shutdown);
+
+            await dataRefreshOrchestrator.Invoking(o => o.OrchestrateDataRefresh(DefaultRecordId, null, shutdown.Token))
+                .Should().ThrowAsync<OperationCanceledException>();
+
+            ShouldHaveSentNoCompletedEvent();
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenLeaseIsLostMidRun_SendsNoCompletedEvent()
+        {
+            GivenTheLeaseIsLostDuringA(refresh: token => token.ThrowIfCancellationRequested());
+
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
+
+            ShouldHaveSentNoCompletedEvent();
+        }
+
+        [Test]
+        public async Task OrchestrateDataRefresh_WhenTheRefreshPauses_SendsNoCompletedEvent()
+        {
+            GivenTheRefreshPauses();
+
+            await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
+
+            ShouldHaveSentNoCompletedEvent();
+        }
+
+        /// <returns>The end time that the close of the record as <paramref name="wasSuccessful"/> got, or null before the close.</returns>
+        private Func<DateTime?> CaptureTheEndTimeOfTheClose(bool wasSuccessful)
+        {
+            DateTime? closedAt = null;
+            dataRefreshHistoryRepository
+                .When(r => r.CloseRecord(DefaultRecordId, wasSuccessful, Arg.Any<string>(), Arg.Any<DateTime>()))
+                .Do(call => closedAt = call.ArgAt<DateTime>(3));
+            return () => closedAt;
+        }
+
+        private static DataRefreshRecord IsTheDefaultRecord() => Arg.Is<DataRefreshRecord>(r => r.Id == DefaultRecordId);
+
+        private void ShouldHaveSentNoCompletedEvent()
+        {
+            dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshSucceeded(default, default, default);
+            dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshFailed(default, default, default, default);
         }
 
         #endregion

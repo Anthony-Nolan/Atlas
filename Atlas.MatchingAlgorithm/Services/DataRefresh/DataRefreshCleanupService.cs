@@ -21,6 +21,8 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         /// It closes each open record as failed, and cancels the donor genotype precomputation run of the record.
         /// It also closes a record that is paused for a manual decision, and clears its pause and its pending decision. As
         /// for any record, it sends no failure alert and no completion message.
+        /// For each record that it closes, it sends the "Data refresh completed" event, with the failure type
+        /// <see cref="DataRefreshFailureType.Cleanup"/>.
         /// </summary>
         Task RunDataRefreshCleanup();
     }
@@ -35,6 +37,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         private readonly IDataRefreshHistoryRepository dataRefreshHistoryRepository;
         private readonly IDataRefreshSupportNotificationSender notificationSender;
         private readonly IDonorGenotypePrecomputationRunCanceller precomputationRunCanceller;
+        private readonly IDataRefreshEvents dataRefreshEvents;
 
         public DataRefreshCleanupService(
             IMatchingAlgorithmImportLogger logger,
@@ -44,7 +47,8 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             DataRefreshSettings dataRefreshSettings,
             IDataRefreshHistoryRepository dataRefreshHistoryRepository,
             IDataRefreshSupportNotificationSender notificationSender,
-            IDonorGenotypePrecomputationRunCanceller precomputationRunCanceller
+            IDonorGenotypePrecomputationRunCanceller precomputationRunCanceller,
+            IDataRefreshEvents dataRefreshEvents
         )
         {
             this.logger = logger;
@@ -55,6 +59,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             this.dataRefreshHistoryRepository = dataRefreshHistoryRepository;
             this.notificationSender = notificationSender;
             this.precomputationRunCanceller = precomputationRunCanceller;
+            this.dataRefreshEvents = dataRefreshEvents;
         }
 
         public async Task RunDataRefreshCleanup()
@@ -94,7 +99,9 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
             foreach (var job in dataRefreshRecords)
             {
                 // The close also clears the pause and the pending decision: a closed record needs no decision.
-                await dataRefreshHistoryRepository.CloseRecord(job.Id, false, job.HlaNomenclatureVersion, DateTime.UtcNow);
+                var refreshEndUtc = DateTime.UtcNow;
+                await dataRefreshHistoryRepository.CloseRecord(job.Id, false, job.HlaNomenclatureVersion, refreshEndUtc);
+                dataRefreshEvents.RefreshFailed(job, refreshEndUtc, DataRefreshFailureType.Cleanup);
 
                 // A closed record does not continue, so its precomputation run must stop too.
                 await precomputationRunCanceller.CancelRun(job);

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Atlas.Common.ApplicationInsights;
 using Atlas.DonorImport.ApplicationInsights;
+using Atlas.MatchingAlgorithm.ApplicationInsights;
 using Atlas.MatchPrediction.ExternalInterface.Settings;
 using Atlas.SearchTracking.Common.ApplicationInsights;
 using AwesomeAssertions;
@@ -59,6 +60,10 @@ internal class FunctionAppDependencyInjectionTests
     /// <summary>The apps that send donor import events to Application Insights.</summary>
     private static IEnumerable<TestCaseData> DonorImportApps() =>
         FunctionApps().Where(testCase => testCase.Arguments[0] is FunctionApp { Name: "DonorImport" });
+
+    /// <summary>The apps that send data refresh events to Application Insights.</summary>
+    private static IEnumerable<TestCaseData> DataRefreshApps() =>
+        FunctionApps().Where(testCase => testCase.Arguments[0] is FunctionApp { Name: "DataRefresh" });
 
     [TestCaseSource(nameof(FunctionApps))]
     public void ServiceProvider_IsValid(FunctionApp app)
@@ -182,6 +187,19 @@ internal class FunctionAppDependencyInjectionTests
         var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
 
         initializers.Should().ContainSingle(initializer => initializer is DonorImportEventsTelemetryInitializer);
+    }
+
+    /// <summary>
+    /// Without the initializer, sampling can drop the data refresh events that the alerts read, and nothing else shows it.
+    /// </summary>
+    [TestCaseSource(nameof(DataRefreshApps))]
+    public void TelemetryConfiguration_OfDataRefreshApp_HasTheDataRefreshEventsInitializer(FunctionApp app)
+    {
+        using var host = BuildHost(app);
+
+        var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
+
+        initializers.Should().ContainSingle(initializer => initializer is DataRefreshEventsTelemetryInitializer);
     }
 
     private static IHost BuildHost(FunctionApp app, Action<Dictionary<string, string?>>? changeSettings = null) =>
