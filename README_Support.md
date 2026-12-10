@@ -604,7 +604,7 @@ Sampling does not drop them. They have no patient information.
 |---|---|---|---|
 | `Data refresh stage started` | An attempt starts to run a stage, from scratch or as a continuation. | `DataRefreshRecordId`, `Stage`, `ExecutionMode` (`FromScratch` or `Continuation`) | None |
 | `Data refresh stage completed` | The completion of the stage is written to the record. | The same as `Data refresh stage started`. After a `Complete` decision: `DataRefreshRecordId`, `Stage` and `ManualDecision` instead. | `DurationMs`: the time of this attempt's run of the stage. None after a `Complete` decision. |
-| `Data refresh completed` | The record is closed, as successful or as failed. | `DataRefreshRecordId`, `Success` (`true` or `false`), `TargetDatabase` (`A` or `B`), `HlaNomenclatureVersion`, and for a failed refresh `FailureType` and `ExceptionType` | `DurationMs`: from the request of the refresh to its end |
+| `Data refresh completed` | The record is closed, as successful or as failed. | `DataRefreshRecordId`, `Success` (`true` or `false`), `TargetDatabase` (`A` or `B`), `HlaNomenclatureVersion`, and for a failed refresh `FailureType`, `ExceptionType` and `InnerExceptionType` | `DurationMs`: from the request of the refresh to its end |
 
 When the data refresh sends the events, and when not:
 
@@ -613,6 +613,11 @@ When the data refresh sends the events, and when not:
 - A stage that does not complete sends no `Data refresh stage completed` event: a stage that fails, a run that stops
   (a host shutdown or a lost lease), and stage 65 when it pauses for a manual decision. When
   `DonorGenotypePrecomputation:Enabled` is `false`, stage 65 completes at once, and sends both events.
+- So a stage with `Data refresh stage started` and no `Data refresh stage completed` is not always running. It stopped
+  when the same record has a later `Data refresh stage started`, `Data refresh paused for a manual decision`,
+  `Data refresh paused again for a manual decision` or `Data refresh completed` event: a next attempt started, the
+  refresh paused, or the record is closed. With no later event, the stage is running, or its attempt stopped and the
+  next attempt has not started yet. Show such a stage as "in progress or stopped".
 - The `Complete` decision marks stage 65 as complete. The attempt that applies it sends `Data refresh stage completed`
   for stage 65, with the property `ManualDecision` = `Complete`, and with no `ExecutionMode` and no `DurationMs`: no
   attempt ran the stage to its end. Then it skips the stage.
@@ -632,7 +637,7 @@ When the data refresh sends the events, and when not:
 
 | `FailureType` | What closed the record |
 |---|---|
-| `Error` | The refresh failed with an exception. `ExceptionType` has the name of the exception type, for example `InvalidOperationException`. The event does not have the message or the stack trace: see the trace `Data Refresh Failed`, which has the exception text. |
+| `Error` | The refresh failed with an exception. `ExceptionType` has the name of the exception type, for example `InvalidOperationException`. When the exception wraps another exception, `InnerExceptionType` has the name of the type of the innermost one, which is usually the cause. For example, the `DonorImport` stage wraps each failure in a `DonorImportHttpException`. The event does not have the message or the stack trace: see the trace `Data Refresh Failed`, which has the exception text. |
 | `ManualDecision` | The `Fail` decision for a paused refresh. See [The paused data refresh](#the-paused-data-refresh). |
 | `Cleanup` | `RunDataRefreshCleanup`, or the cleanup after a request goes to the dead-letter queue. See [(b) Manual cleanup](#b-manual-cleanup). |
 

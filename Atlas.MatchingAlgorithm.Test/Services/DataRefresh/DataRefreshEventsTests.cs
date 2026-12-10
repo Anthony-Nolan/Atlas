@@ -151,7 +151,10 @@ internal class DataRefreshEventsTests
         var duration = TimeSpan.FromMilliseconds(fixture.Create<int>());
 
         dataRefreshEvents.RefreshFailed(
-            record, record.RefreshRequestedUtc + duration, DataRefreshFailureType.Error, typeof(InvalidOperationException));
+            record,
+            record.RefreshRequestedUtc + duration,
+            DataRefreshFailureType.Error,
+            new InvalidOperationException(fixture.Create<string>()));
 
         sentName.Should().Be(DataRefreshEvents.CompletedEventName);
         sentLevel.Should().Be(LogLevel.Warn);
@@ -170,6 +173,20 @@ internal class DataRefreshEventsTests
         });
     }
 
+    [Test]
+    public void RefreshFailed_WithWrappedError_SendsInnerExceptionTypeName_OfTheInnermostException()
+    {
+        var innermostException = new TimeoutException(fixture.Create<string>());
+        var exception = new InvalidOperationException(
+            fixture.Create<string>(),
+            new ArgumentException(fixture.Create<string>(), innermostException));
+
+        dataRefreshEvents.RefreshFailed(ARecord(TransientDatabase.DatabaseA), fixture.Create<DateTime>(), DataRefreshFailureType.Error, exception);
+
+        sentProps["ExceptionType"].Should().Be(nameof(InvalidOperationException));
+        sentProps["InnerExceptionType"].Should().Be(nameof(TimeoutException));
+    }
+
     [TestCase(DataRefreshFailureType.ManualDecision)]
     [TestCase(DataRefreshFailureType.Cleanup)]
     public void RefreshFailed_WithManualDecisionOrCleanup_HasNoExceptionType(DataRefreshFailureType failureType)
@@ -181,6 +198,7 @@ internal class DataRefreshEventsTests
 
         sentLevel.Should().Be(LogLevel.Warn);
         sentProps.Should().NotContainKey("ExceptionType");
+        sentProps.Should().NotContainKey("InnerExceptionType");
         sentProps["FailureType"].Should().Be(failureType.ToString());
         sentProps["Success"].Should().Be("false");
     }
@@ -191,7 +209,8 @@ internal class DataRefreshEventsTests
         var record = ARecord(TransientDatabase.DatabaseA);
         record.HlaNomenclatureVersion = null;
 
-        dataRefreshEvents.RefreshFailed(record, fixture.Create<DateTime>(), DataRefreshFailureType.Error, typeof(InvalidOperationException));
+        dataRefreshEvents.RefreshFailed(
+            record, fixture.Create<DateTime>(), DataRefreshFailureType.Error, new InvalidOperationException(fixture.Create<string>()));
 
         sentProps.Should().NotContainKey("HlaNomenclatureVersion");
     }

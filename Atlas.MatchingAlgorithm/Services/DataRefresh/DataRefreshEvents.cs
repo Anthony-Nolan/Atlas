@@ -41,13 +41,16 @@ public interface IDataRefreshEvents
     /// <summary>Sent when the record is closed as failed.</summary>
     /// <param name="record">The record, with the HLA Nomenclature version if the refresh has read it.</param>
     /// <param name="refreshEndUtc">The end time written to the record.</param>
-    /// <param name="exceptionType">The type of the exception that failed the refresh, for <see cref="DataRefreshFailureType.Error"/>.</param>
-    void RefreshFailed(DataRefreshRecord record, DateTime refreshEndUtc, DataRefreshFailureType failureType, Type? exceptionType = null);
+    /// <param name="exception">
+    /// The exception that failed the refresh, for <see cref="DataRefreshFailureType.Error"/>. The event has only the names of its type
+    /// and of the type of the innermost exception that it wraps.
+    /// </param>
+    void RefreshFailed(DataRefreshRecord record, DateTime refreshEndUtc, DataRefreshFailureType failureType, Exception? exception = null);
 }
 
 /// <inheritdoc />
 /// <remarks>
-/// The events have no patient information. A failed refresh has the name of the exception type, never its message or its stack
+/// The events have no patient information. A failed refresh has the names of the exception types, never a message or a stack
 /// trace.
 /// </remarks>
 internal class DataRefreshEvents : IDataRefreshEvents
@@ -94,13 +97,20 @@ internal class DataRefreshEvents : IDataRefreshEvents
     }
 
     /// <inheritdoc />
-    public void RefreshFailed(DataRefreshRecord record, DateTime refreshEndUtc, DataRefreshFailureType failureType, Type? exceptionType = null)
+    public void RefreshFailed(DataRefreshRecord record, DateTime refreshEndUtc, DataRefreshFailureType failureType, Exception? exception = null)
     {
         var properties = CompletedProperties(record, success: false, record.HlaNomenclatureVersion);
         properties.Add("FailureType", failureType.ToString());
-        if (exceptionType != null)
+        if (exception != null)
         {
-            properties.Add("ExceptionType", exceptionType.Name);
+            properties.Add("ExceptionType", exception.GetType().Name);
+
+            // A wrapper, such as the exception of the donor import stage, does not show the cause. The innermost exception does.
+            var innermostException = exception.GetBaseException();
+            if (!ReferenceEquals(innermostException, exception))
+            {
+                properties.Add("InnerExceptionType", innermostException.GetType().Name);
+            }
         }
 
         logger.SendEvent(CompletedEventName, LogLevel.Warn, properties, DurationMetrics(refreshEndUtc - record.RefreshRequestedUtc));

@@ -428,9 +428,11 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
         /// </remarks>
         private async Task RefreshHlaMetadataDictionary(DataRefreshRecord refreshRecord, DataRefreshStageExecutionMode executionMode)
         {
-            var startTimestamp = timeProvider.GetTimestamp();
+            // A skipped stage is complete, so the method returns before it sends a completed event, and needs no start time.
+            long startTimestamp = 0;
             if (executionMode != DataRefreshStageExecutionMode.Skip)
             {
+                startTimestamp = timeProvider.GetTimestamp();
                 dataRefreshEvents.StageStarted(refreshRecord.Id, DataRefreshStage.MetadataDictionaryRefresh, executionMode);
             }
 

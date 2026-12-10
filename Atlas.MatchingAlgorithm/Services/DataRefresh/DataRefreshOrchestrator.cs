@@ -613,7 +613,7 @@ namespace Atlas.MatchingAlgorithm.Services.DataRefresh
                 var refreshEndUtc = DateTime.UtcNow;
                 await MarkDataHistoryRecordAsComplete(dataRefreshRecordId, false, null, refreshEndUtc);
                 // The runner updates this same tracked record, so it has the HLA version once the run has read it.
-                dataRefreshEvents.RefreshFailed(incompleteJob, refreshEndUtc, DataRefreshFailureType.Error, e.GetType());
+                dataRefreshEvents.RefreshFailed(incompleteJob, refreshEndUtc, DataRefreshFailureType.Error, e);
                 await NotifyOfCompletion(dataRefreshRecordId, false);
 
                 // Only here: after a SqlException the request is delivered again and the stage continues its run, and after a lost

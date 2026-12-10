@@ -999,14 +999,13 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
         public async Task OrchestrateDataRefresh_WhenRefreshFails_SendsFailedEvent_WithErrorAndExceptionType()
         {
             var closedAt = CaptureTheEndTimeOfTheClose(wasSuccessful: false);
-            dataRefreshRunner.RefreshData(Arg.Any<int>(), Arg.Any<CancellationToken>())
-                .Throws(new InvalidOperationException(fixture.Create<string>()));
+            var exception = new InvalidOperationException(fixture.Create<string>());
+            dataRefreshRunner.RefreshData(Arg.Any<int>(), Arg.Any<CancellationToken>()).Throws(exception);
 
             await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
 
             closedAt().Should().NotBeNull();
-            dataRefreshEvents.Received(1).RefreshFailed(
-                IsTheDefaultRecord(), closedAt().Value, DataRefreshFailureType.Error, typeof(InvalidOperationException));
+            dataRefreshEvents.Received(1).RefreshFailed(IsTheDefaultRecord(), closedAt().Value, DataRefreshFailureType.Error, exception);
             dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshSucceeded(default, default, default);
         }
 
@@ -1028,20 +1027,19 @@ namespace Atlas.MatchingAlgorithm.Test.Services.DataRefresh
                 Arg.Is<DataRefreshRecord>(r => r.Id == DefaultRecordId && r.HlaNomenclatureVersion == hlaVersion),
                 Arg.Any<DateTime>(),
                 DataRefreshFailureType.Error,
-                typeof(InvalidOperationException));
+                Arg.Any<InvalidOperationException>());
         }
 
         [Test]
         public async Task OrchestrateDataRefresh_WhenClosingAsSuccessfulThrows_SendsFailedEventOnly()
         {
-            dataRefreshHistoryRepository.CloseRecord(DefaultRecordId, true, Arg.Any<string>(), Arg.Any<DateTime>())
-                .ThrowsAsync(new TimeoutException(fixture.Create<string>()));
+            var exception = new TimeoutException(fixture.Create<string>());
+            dataRefreshHistoryRepository.CloseRecord(DefaultRecordId, true, Arg.Any<string>(), Arg.Any<DateTime>()).ThrowsAsync(exception);
 
             await dataRefreshOrchestrator.OrchestrateDataRefresh(DefaultRecordId);
 
             dataRefreshEvents.DidNotReceiveWithAnyArgs().RefreshSucceeded(default, default, default);
-            dataRefreshEvents.Received(1)
-                .RefreshFailed(IsTheDefaultRecord(), Arg.Any<DateTime>(), DataRefreshFailureType.Error, typeof(TimeoutException));
+            dataRefreshEvents.Received(1).RefreshFailed(IsTheDefaultRecord(), Arg.Any<DateTime>(), DataRefreshFailureType.Error, exception);
         }
 
         [Test]
