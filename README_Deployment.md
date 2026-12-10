@@ -400,6 +400,8 @@ A release stage can queue that pipeline once it has deployed, so a regression is
    delete each other's test donors.
 3. It queues a run of the E2E pipeline (`-PipelineId`, branch `-PipelineBranch`, `refs/heads/main` by default) for `-RequestedForId`,
    so that person gets Azure DevOps's "Build completes" email, and adds `-Tags`, plus `atlas-commit-<commit>` from `-Commit`.
+   With `-AtlasBuildId`, the run gets the deployed build's id as its `atlasBuildId` parameter, and its in-process Data Refresh
+   tests run from the "Tests" artifact of that build (see `Atlas.MatchingAlgorithm.Test.DataRefresh/README.md`).
 
 `-DryRun` waits for the health checks and lists the runs, but cancels, queues and tags nothing.
 
@@ -409,7 +411,7 @@ To use it, add an agent job after the deploy job of the stage:
 - Add a PowerShell task that runs `$(System.DefaultWorkingDirectory)/$(Release.PrimaryArtifactSourceAlias)/terraform-atlas-core/scripts/queue_e2e_tests.ps1`,
   with "Continue on error" ticked, so a problem queuing the tests doesn't fail the deploy. For example:
   ```
-  -PipelineId 277 -RequestedForId "$(Release.Deployment.RequestedForId)" -Commit "$(Build.SourceVersion)"
+  -PipelineId 277 -RequestedForId "$(Release.Deployment.RequestedForId)" -Commit "$(Build.SourceVersion)" -AtlasBuildId "$(Build.BuildId)"
   -HealthCheckUrls "https://<app>.azurewebsites.net/api/HealthCheck,..." -Tags "deployed-to-dev,atlas-build-$(Build.BuildNumber),$(Release.ReleaseName)"
   ```
 - Give the job's identity (in a classic release, "Project Collection Build Service (<organisation>)", unless the job authorization

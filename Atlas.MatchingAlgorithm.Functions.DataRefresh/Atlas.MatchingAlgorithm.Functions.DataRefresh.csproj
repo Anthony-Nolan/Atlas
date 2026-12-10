@@ -54,6 +54,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Atlas.DependencyInjection.Test" />
+    <InternalsVisibleTo Include="Atlas.MatchingAlgorithm.Test.DataRefresh" />
   </ItemGroup>
 
 </Project>
