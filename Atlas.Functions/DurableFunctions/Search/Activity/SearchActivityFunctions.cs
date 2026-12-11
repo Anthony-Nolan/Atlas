@@ -271,7 +271,7 @@ namespace Atlas.Functions.DurableFunctions.Search.Activity
             {
                 throw new InvalidOperationException(
                     $"Search {resultSet.SearchRequestId}: ProcessBatchedSearchResults returned null " +
-                    "but BatchFolderName is not set � consumers cannot re-hydrate results.");
+                    "but BatchFolderName is not set - consumers cannot re-hydrate results.");
             }
 
             await searchResultsBlobUploader.UploadResults(resultSet, resultSet.BlobStorageContainerName, resultSet.ResultsFileName);
