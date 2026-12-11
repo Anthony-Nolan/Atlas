@@ -5,9 +5,11 @@ using Atlas.Common.Caching;
 using Atlas.Common.Notifications;
 using Atlas.Common.ServiceBus;
 using Atlas.Common.ServiceBus.DependencyInjection;
+using Atlas.Functions.ApplicationInsights;
 using Atlas.Functions.Config;
 using Atlas.Functions.Services;
 using Atlas.Functions.Services.BlobStorageClients;
+using Atlas.Functions.Services.DataState;
 using Atlas.Functions.Services.MatchCategories;
 using Atlas.Functions.Services.ServiceBusMonitoring;
 using Atlas.Functions.Settings;
@@ -25,6 +27,7 @@ using Atlas.SearchTracking.Common.Clients;
 using Atlas.SearchTracking.Common.DependencyInjection;
 using Atlas.SearchTracking.Common.Dispatchers;
 using Atlas.SearchTracking.Common.Settings.ServiceBus;
+using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -99,6 +102,13 @@ namespace Atlas.Functions
             services.RegisterDistributedCacheTypes(OptionsReaderFor<DistributedCacheSettings>());
 
             RegisterServiceBusMonitoring(services);
+            RegisterAtlasDataState(services);
+        }
+
+        private static void RegisterAtlasDataState(IServiceCollection services)
+        {
+            services.AddScoped<IAtlasDataStateReporter, AtlasDataStateReporter>();
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<ITelemetryInitializer, AtlasDataStateTelemetryInitializer>());
         }
 
         // Its own connection string, with the Manage right, so the other Service Bus clients of this app keep read-write.
