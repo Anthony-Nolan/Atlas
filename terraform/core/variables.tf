@@ -742,7 +742,7 @@ variable "REPEAT_SEARCH_RESULTS_RETENTION_DAYS" {
 
 variable "RESULTS_BATCH_SIZE" {
   type        = number
-  default     = 0
+  default     = 10000
   description = "Batch size (number of results written per file) for saving search/matching results"
 }
 
@@ -785,13 +785,6 @@ variable "SERVICE_BUS_SEND_RETRY_COUNT" {
   default     = 5
   description = "When sending a service bus message, the total number of retries to attempt"
 }
-
-variable "SHOULD_BATCH_RESULTS" {
-  type        = bool
-  default     = false
-  description = "Indicates whether final search/repeat search results should be batched or not"
-}
-
 variable "DEFAULT_PARALLEL_MATCH_PREDICTION" {
   type        = bool
   default     = false
