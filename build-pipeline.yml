@@ -396,6 +396,10 @@ stages:
         Atlas.RepeatSearch.Test.Integration
         Atlas.Common.Test.Integration
         Atlas.MatchPrediction.Worker.Test.Integration
+      # The E2E pipeline runs them from the "E2E" folder, on the build it tests (see README.md of each project). This
+      # pipeline runs only their tests that need no containers, with the unit tests.
+      e2eTestProjects: >-
+        Atlas.MatchingAlgorithm.Test.DataRefresh
     steps:
     - checkout: self
       fetchDepth: 1
@@ -411,13 +415,13 @@ stages:
     # Only the test projects, and what they reference, in one build, so that MSBuild builds them in parallel.
     - bash: |
         dotnet new sln --name Tests --format slnx
-        for project in $(unitTestProjects) $(integrationTestProjects); do
+        for project in $(unitTestProjects) $(integrationTestProjects) $(e2eTestProjects); do
           dotnet sln Tests.slnx add "$project/$project.csproj"
         done
         dotnet restore Tests.slnx -p:RestoreUseStaticGraphEvaluation=true
         dotnet build Tests.slnx --no-restore -p:RunAnalyzersDuringBuild=false
       displayName: 'Build test projects'
-    # Published in the "Tests" artifact, in a "Unit" or an "Integration" folder, in a folder named after each project.
+    # Published in the "Tests" artifact, in a "Unit", an "Integration" or an "E2E" folder, in a folder named after each project.
     # The test projects do not all build to the same folder, so MSBuild is asked where each one did.
     - bash: |
         collect() {
@@ -429,6 +433,7 @@ stages:
         }
         collect Unit $(unitTestProjects)
         collect Integration $(integrationTestProjects)
+        collect E2E $(e2eTestProjects)
       displayName: 'Collect test projects'
     - publish: '$(Build.ArtifactStagingDirectory)'
       artifact: Tests
@@ -455,14 +460,17 @@ stages:
       displayName: 'Download unit test projects'
       inputs:
         artifact: Tests
-        patterns: 'Unit/**'
+        patterns: |
+          Unit/**
+          E2E/**
         targetPath: '$(Build.SourcesDirectory)/TestBuild'
-    # Every unit test project in one run, each in its own test host, from its own build output.
+    # Every unit test project in one run, each in its own test host, from its own build output. With them, the tests of
+    # the E2E projects that need no containers: those that do are in the category "InProcess".
     - bash: |
-        testAssemblies=$(for folder in */; do project=${folder%/}; echo "$project/$project.dll"; done)
-        dotnet test $testAssemblies --logger trx --results-directory "$(Agent.TempDirectory)/TestResults" -- RunConfiguration.MaxCpuCount=0
+        testAssemblies=$(for folder in Unit/*/ E2E/*/; do project=$(basename "$folder"); echo "$folder$project.dll"; done)
+        dotnet test $testAssemblies --filter "TestCategory!=InProcess" --logger trx --results-directory "$(Agent.TempDirectory)/TestResults" -- RunConfiguration.MaxCpuCount=0
       displayName: 'Unit Tests'
-      workingDirectory: '$(Build.SourcesDirectory)/TestBuild/Unit'
+      workingDirectory: '$(Build.SourcesDirectory)/TestBuild'
     - task: PublishTestResults@2
       displayName: 'Publish test results'
       condition: succeededOrFailed()

@@ -105,6 +105,9 @@
     <Project Path="Atlas.MatchingAlgorithm.PrecomputeWorker.Test/Atlas.MatchingAlgorithm.PrecomputeWorker.Test.csproj">
       <BuildType Solution="Development|*" Project="Debug" />
     </Project>
+    <Project Path="Atlas.MatchingAlgorithm.Test.DataRefresh/Atlas.MatchingAlgorithm.Test.DataRefresh.csproj">
+      <BuildType Solution="Development|*" Project="Debug" />
+    </Project>
     <Project Path="Atlas.MatchingAlgorithm.Test.Integration/Atlas.MatchingAlgorithm.Test.Integration.csproj">
       <BuildType Solution="Development|*" Project="Debug" />
     </Project>
