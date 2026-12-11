@@ -150,7 +150,9 @@ vault. The function apps read them through
 `@Microsoft.KeyVault(...)` app settings, authenticating with the user-assigned identity that the Atlas apps share
 (`<environment>-atlas-id-functions`, declared in `terraform/core/identity.tf`), which is granted **Key Vault Secrets
 User** on the vault. The apps sign in to the [distributed cache](#distributed-cache-azure-managed-redis) with the same
-identity.
+identity, and send their telemetry to Application Insights (`<ENVIRONMENT>-ATLAS`) with it, as **Monitoring Metrics
+Publisher**: the function apps through the `APPLICATIONINSIGHTS_AUTHENTICATION_STRING` app setting, the Container Apps
+workers through `ApplicationInsights:ManagedIdentityClientId`.
 
 The vault uses Azure RBAC rather than access policies, which means nobody - including the principal that created the
 vault - has data-plane access unless it has been granted. Terraform grants itself **Key Vault Secrets Officer** so that

@@ -48,7 +48,8 @@ resource "azurerm_windows_function_app" "atlas_function" {
   }
 
   app_settings = {
-    "ApplicationInsights:LogLevel" = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "ApplicationInsights:LogLevel"              = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "APPLICATIONINSIGHTS_AUTHENTICATION_STRING" = local.application_insights_module_handoff.authentication_string
 
     "AutoMapper:LicenseKey" = local.automapper_license_key_kv_ref
 
@@ -215,7 +216,8 @@ resource "azurerm_windows_function_app" "atlas_public_api_function" {
   }
 
   app_settings = {
-    "ApplicationInsights:LogLevel" = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "ApplicationInsights:LogLevel"              = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "APPLICATIONINSIGHTS_AUTHENTICATION_STRING" = local.application_insights_module_handoff.authentication_string
 
     "AutoMapper:LicenseKey"                                            = local.automapper_license_key_kv_ref
     "AtlasFunction:Search:DefaultParallelMatchPrediction"              = var.DEFAULT_PARALLEL_MATCH_PREDICTION
