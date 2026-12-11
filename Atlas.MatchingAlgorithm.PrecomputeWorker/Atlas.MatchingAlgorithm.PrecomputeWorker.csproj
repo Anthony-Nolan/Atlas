@@ -20,6 +20,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="Atlas.MatchingAlgorithm.PrecomputeWorker.Test"/>
+        <InternalsVisibleTo Include="Atlas.MatchingAlgorithm.Test.DataRefresh"/>
         <InternalsVisibleTo Include="DynamicProxyGenAssembly2"/>
     </ItemGroup>
 
