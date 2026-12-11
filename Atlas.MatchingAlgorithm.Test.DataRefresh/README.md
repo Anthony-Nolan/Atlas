@@ -13,10 +13,23 @@ it tests, with `run-in-containers.sh`. The Atlas build runs the other tests of t
 | Test | Manual case | What it checks |
 |---|---|---|
 | `DataRefreshHappyPathTests` (with Redis, without Redis) | TC-99, Happy path | A manual refresh runs every stage, the worker computes every batch, every donor gets its genotype sets, support gets the notifications and no alert, the completion message says the refresh succeeded, and the apps write to Redis only when the cache is on (keys beyond those that the import of the frequency set writes). |
-| `FailedPrecomputationBatchesTests` | TC-101, Failed Precomputation Batches Below Threshold | The worker starts broken (it cannot read the frequency sets) and fails exactly 2 batches, for good; the worker is fixed (its host restarts) and computes the rest. The failed donors are below the threshold (0.75), which all of them failing would be above. The run is `CompletedWithFailures`, the refresh succeeds, and support gets one medium-priority summary alert. |
+| `FailedPrecomputationBatchesTests` | TC-101, Failed Precomputation Batches Below Threshold (a variant: see below) | The worker starts broken (its frequency-set lookup times out) and fails exactly 2 batches, for good; the worker is fixed (its host restarts) and computes the rest. The failed donors are below the threshold (0.75), which all of them failing would be above. The run is `CompletedWithFailures`, the refresh succeeds, and support gets one medium-priority summary alert. |
 | `FunctionCatalogTests` | - | Unit tests of the hosting: every function of the Data Refresh app is one the test host can run. They need no containers, and the Atlas build runs them with the unit tests. |
 
 Each test takes 2 to 3 minutes, mostly the migrations of the five databases and the refresh's own polling.
+
+`FailedPrecomputationBatchesTests` breaks the worker in another way than the manual case QA-2911, so that it fails an exact
+number of batches:
+
+| | QA-2911 (manual) | `FailedPrecomputationBatchesTests` |
+|---|---|---|
+| How the worker is broken | `ConnectionStrings__MatchPredictionSql` to a server that does not exist: a `SqlException` 11001, which the precomputation counts as an error of unknown cause | The frequency-set lookup throws a `TimeoutException`: a known temporary error |
+| What a batch does | Tries every group, then fails | Stops at the first group, and fails |
+| Failed batches | All of them | 2, then the worker is fixed |
+| `MaxBatchRetries` / `MaxFailedDonorFraction` | 1 / 1 | 0 / 0.75 |
+
+Both end with the failed batches `PermanentlyFailed`, a successful refresh and one summary alert. The path of an error of
+unknown cause is not covered here: keep the manual case for it.
 
 ## How the apps are hosted
 
