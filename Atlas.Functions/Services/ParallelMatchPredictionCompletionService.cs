@@ -583,7 +583,7 @@ public class ParallelMatchPredictionCompletionService : IParallelMatchPrediction
                 resultsCombiner.CombineResults(searchRequestId, matchingAlgorithmResults, matchPredictionResultsForCurrentDonors);
 
             await searchResultsBlobUploader.UploadResults(
-                currentSearchResults, blobStorageContainerName, $"{batchFolder}/{++batchNumber}.json"
+                currentSearchResults, blobStorageContainerName, BatchedResultsFileNames.FileName(batchFolder, ++batchNumber)
             );
         }
     }

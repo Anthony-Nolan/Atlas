@@ -21,14 +21,16 @@ namespace Atlas.Common.AzureStorage.Blob
 
         public async Task UploadResults<T>(ResultSet<T> searchResultSet, int searchResultsBatchSize, string batchFolder) where T : Result
         {
-            await UploadResults(searchResultSet, searchResultSet.BlobStorageContainerName, searchResultSet.ResultsFileName);
-
             if (searchResultsBatchSize <= 0)
             {
-                throw new InvalidOperationException($"{nameof(searchResultsBatchSize)} must be greater than 0 as search results are always batched.");
+                throw new InvalidOperationException(
+                    $"{nameof(searchResultsBatchSize)} must be greater than 0 as search results are always batched.");
             }
 
+            // Batches first, result set file last, so a failed batch upload doesn't leave a result set file behind.
             await ChunkAndUpload(searchResultSet.Results, searchResultsBatchSize, searchResultSet.BlobStorageContainerName, batchFolder);
+
+            await UploadResults(searchResultSet, searchResultSet.BlobStorageContainerName, searchResultSet.ResultsFileName);
         }
 
         public async Task UploadResults<T>(T results, string blobContainerName, string fileName)

@@ -139,6 +139,7 @@ namespace Atlas.MatchingAlgorithm.Services.Search
                     BlobStorageContainerName = azureStorageSettings.SearchResultsBlobContainer,
                     ResultsFileName = searchResultSet.ResultsFileName,
                     ElapsedTime = searchStopWatch.Elapsed,
+                    ResultsBatched = true,
                     BatchFolderName = results.Any() ? searchRequestId : null
                 };
                 await searchServiceBusClient.PublishToResultsNotificationTopic(notification);
