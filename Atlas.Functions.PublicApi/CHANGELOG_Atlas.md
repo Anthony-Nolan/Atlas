@@ -192,6 +192,13 @@ Feature flags permit greater control over the release of new features (see this 
 * BF: The donor genotype precomputation worker (`<ENV>-atlas-precompute-ca`) now sends its `cloud_RoleName`. Before, it was empty, although Terraform sets `ApplicationInsights:CloudRoleName`.
 * E: The nine functions apps now send their telemetry with the Application Insights connection string, in the app setting `APPLICATIONINSIGHTS_CONNECTION_STRING`, instead of the instrumentation key, `APPINSIGHTS_INSTRUMENTATIONKEY`, which Microsoft has deprecated. The telemetry still goes to `<ENV>-ATLAS`, with the same `cloud_RoleName` values. Terraform sets the new setting and removes the old one, so each functions app restarts once when you release this version. There is no new Terraform variable. The Container Apps workers already used the connection string.
 
+#### Security
+* E: NuGet packages updated to fix known vulnerabilities (patch and minor versions only, no API change):
+  * `AutoMapper` 16.1.1 → 16.3.0 ([GHSA-gpwp-5797-mjff](https://github.com/advisories/GHSA-gpwp-5797-mjff), [GHSA-6vhm-j9h7-f9gh](https://github.com/advisories/GHSA-6vhm-j9h7-f9gh)).
+  * `Microsoft.Data.SqlClient` 7.0.1 → 7.1.2, and a direct reference in `Atlas.MatchingAlgorithm.Data.Persistent` instead of the 6.1.1 that EF Core brought in, for `System.Security.Cryptography.Pkcs` 9.0.21 ([GHSA-846f-f764-76mx](https://github.com/advisories/GHSA-846f-f764-76mx), [GHSA-2fmv-rv2c-59x7](https://github.com/advisories/GHSA-2fmv-rv2c-59x7)).
+  * `Swashbuckle.AspNetCore` 10.3.1 referenced directly next to `AzureExtensions.Swashbuckle`, for `Microsoft.OpenApi` 2.7.5 ([GHSA-v5pm-xwqc-g5wc](https://github.com/advisories/GHSA-v5pm-xwqc-g5wc)).
+  * `Microsoft.AspNetCore.Mvc.NewtonsoftJson` 10.0.9 → 10.0.16 ([GHSA-ffhp-5cmr-mj35](https://github.com/advisories/GHSA-ffhp-5cmr-mj35)).
+
 ### 4.1.0
 
 #### Debug
