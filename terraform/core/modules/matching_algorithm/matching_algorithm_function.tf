@@ -1,6 +1,7 @@
 locals {
   matching_func_app_settings = {
-    "ApplicationInsights:LogLevel" = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "ApplicationInsights:LogLevel"              = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "APPLICATIONINSIGHTS_AUTHENTICATION_STRING" = var.application_insights.authentication_string
 
     "AutoMapper:LicenseKey" = var.key_vault.secret_refs["automapper-license-key"]
 

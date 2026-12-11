@@ -25,7 +25,8 @@ resource "azurerm_windows_function_app" "atlas_repeat_search_function" {
   tags = var.general.common_tags
 
   app_settings = {
-    "ApplicationInsights:LogLevel" = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "ApplicationInsights:LogLevel"              = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "APPLICATIONINSIGHTS_AUTHENTICATION_STRING" = var.application_insights.authentication_string
 
     "AzureFunctionsJobHost__extensions__serviceBus__messageHandlerOptions__maxConcurrentCalls" = var.MAX_CONCURRENT_SERVICEBUS_FUNCTIONS
 

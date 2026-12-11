@@ -3,6 +3,7 @@ using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using static Atlas.Common.Utils.Extensions.DependencyInjectionUtils;
 
 namespace Atlas.Common.ApplicationInsights
@@ -33,6 +34,9 @@ namespace Atlas.Common.ApplicationInsights
             // Stamp SearchRequestId on all telemetry items for end-to-end correlation in Application Insights.
             // TryAddEnumerable prevents duplicate initializer registrations for the same reason as above.
             services.TryAddEnumerable(ServiceDescriptor.Singleton<ITelemetryInitializer, SearchRequestTelemetryInitializer>());
+
+            // TryAddEnumerable prevents duplicate registrations for the same reason as above.
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<TelemetryConfiguration>, EntraIdTelemetryConfigurer>());
 
             // Stamp the Atlas version on all telemetry items, so Application Insights shows which version each app runs.
             services.RegisterAtlasVersionTelemetry();

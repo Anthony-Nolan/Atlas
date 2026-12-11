@@ -9,7 +9,8 @@ variable "app_service_plan" {
 
 variable "application_insights" {
   type = object({
-    connection_string = string
+    connection_string     = string
+    authentication_string = string
   })
 }
 

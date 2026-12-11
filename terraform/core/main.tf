@@ -51,7 +51,7 @@ module "donor_import" {
 
   // DI Variables
   app_service_plan        = azurerm_service_plan.atlas-elastic-plan
-  application_insights    = azurerm_application_insights.atlas
+  application_insights    = local.application_insights_module_handoff
   azure_storage           = azurerm_storage_account.azure_storage
   function_apps_identity  = azurerm_user_assigned_identity.function_apps_identity
   key_vault               = local.key_vault_module_handoff
@@ -113,7 +113,7 @@ module "matching_algorithm" {
   default_servicebus_settings = local.service-bus
 
   // DI variables
-  application_insights          = azurerm_application_insights.atlas
+  application_insights          = local.application_insights_module_handoff
   azure_app_configuration       = azurerm_app_configuration.atlas_app_configuration
   azure_storage                 = azurerm_storage_account.azure_storage
   distributed_cache             = local.distributed_cache_handoff
@@ -236,7 +236,7 @@ module "match_prediction" {
   default_servicebus_settings = local.service-bus
 
   // DI Variables
-  application_insights    = azurerm_application_insights.atlas
+  application_insights    = local.application_insights_module_handoff
   app_service_plan        = azurerm_service_plan.atlas-elastic-plan
   azure_storage           = azurerm_storage_account.azure_storage
   distributed_cache       = local.distributed_cache_handoff
@@ -320,7 +320,7 @@ module "repeat_search" {
   default_servicebus_settings = local.service-bus
 
   // DI Variables
-  application_insights                   = azurerm_application_insights.atlas
+  application_insights                   = local.application_insights_module_handoff
   app_service_plan                       = azurerm_service_plan.atlas-elastic-plan
   azure_app_configuration                = azurerm_app_configuration.atlas_app_configuration
   azure_storage                          = azurerm_storage_account.azure_storage
@@ -390,7 +390,7 @@ module "search_tracking" {
   default_servicebus_settings = local.service-bus
 
   // DI Variables
-  application_insights    = azurerm_application_insights.atlas
+  application_insights    = local.application_insights_module_handoff
   app_service_plan        = azurerm_service_plan.atlas-elastic-plan
   azure_app_configuration = azurerm_app_configuration.atlas_app_configuration
   function_apps_identity  = azurerm_user_assigned_identity.function_apps_identity

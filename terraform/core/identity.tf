@@ -1,7 +1,7 @@
 // Identity shared by the Atlas apps - the function apps and the container apps - for Microsoft Entra ID access to other
-// resources: the Key Vault (key_vault.tf) and the distributed cache (distributed_cache.tf). Grant it access where the
-// resource is declared, and pass it to the component modules as their function_apps_identity variable, not as part of
-// another resource's hand-off.
+// resources: the Key Vault (key_vault.tf), the distributed cache (distributed_cache.tf) and App Insights
+// (application_insights.tf). Grant it access where the resource is declared, and pass it to the component modules as
+// their function_apps_identity variable.
 // Deliberately separate from aca_identity below, which exists for ACR pull and Service Bus data-plane receive on the
 // container apps and should not gain secret-read rights.
 resource "azurerm_user_assigned_identity" "function_apps_identity" {

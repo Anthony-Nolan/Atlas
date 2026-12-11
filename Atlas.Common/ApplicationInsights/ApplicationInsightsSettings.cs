@@ -9,5 +9,10 @@ namespace Atlas.Common.ApplicationInsights
         /// See <see cref="CloudRoleNameTelemetryInitializer"/>.
         /// </summary>
         public string CloudRoleName { get; set; }
+
+        /// <summary>
+        /// Optional. See <see cref="EntraIdTelemetryConfigurer"/>.
+        /// </summary>
+        public string ManagedIdentityClientId { get; set; }
     }
 }
