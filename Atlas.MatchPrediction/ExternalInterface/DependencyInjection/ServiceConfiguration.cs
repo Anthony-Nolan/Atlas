@@ -23,6 +23,7 @@ using Atlas.MatchPrediction.Services.Precompute;
 using Atlas.MultipleAlleleCodeDictionary.Settings;
 using LazyCache;
 using LazyCache.Providers;
+using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -310,6 +311,8 @@ namespace Atlas.MatchPrediction.ExternalInterface.DependencyInjection
             services.AddScoped<IFrequencyFileParser, FrequencyFileParser>();
             services.AddScoped<IFrequencySetValidator, FrequencySetValidator>();
             services.AddScoped<IHaplotypeFrequencyService, HaplotypeFrequencyService>();
+            services.AddScoped<IHaplotypeFrequencySetImportEvents, HaplotypeFrequencySetImportEvents>();
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<ITelemetryInitializer, HaplotypeFrequencySetImportEventsTelemetryInitializer>());
             services.TryAddSingleton(TimeProvider.System);
 
             services.AddScoped<IMatchCalculationService, MatchCalculationService>();

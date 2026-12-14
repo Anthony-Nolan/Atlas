@@ -61,6 +61,21 @@ namespace Atlas.MatchPrediction.Functions.Functions
         }
 
         /// <summary>
+        /// Sends the failed event of an import whose message went to the dead-letter queue after its last delivery. The message then leaves
+        /// the dead-letter queue: to import the file again, upload it again.
+        /// </summary>
+        [Function(nameof(ImportHaplotypeFrequencySetDeadLetterQueueListener))]
+        public void ImportHaplotypeFrequencySetDeadLetterQueueListener(
+            [ServiceBusTrigger(
+                "%MessagingServiceBus:ImportFileTopic%/Subscriptions/%MessagingServiceBus:ImportFileSubscription%/$DeadLetterQueue",
+                "%MessagingServiceBus:ImportFileSubscription%",
+                Connection = "MessagingServiceBus:ConnectionString")]
+            EventGridSchema blobCreatedEvent)
+        {
+            haplotypeFrequencyService.HandleDeadLetteredFile(blobCreatedEvent.Subject.Split("/").Last(), blobCreatedEvent.EventTime);
+        }
+
+        /// <summary>
         /// Reads the active haplotype frequency sets from the database, and writes them to the distributed cache, as an import
         /// does. Call it after a change of the active sets with SQL (see README_Support.md): without it, other processes can
         /// use the replaced sets until the sets in the distributed cache expire. It writes twice, 30 seconds apart, so it

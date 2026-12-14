@@ -106,5 +106,6 @@ internal class ActiveSetDistributedCacheTests
             Substitute.For<INotificationSender>(),
             Provider.GetRequiredService<IMatchPredictionLogger<MatchProbabilityLoggingContext>>(),
             cache,
-            new ImmediateTimersTimeProvider());
+            new ImmediateTimersTimeProvider(),
+            Substitute.For<IHaplotypeFrequencySetImportEvents>());
 }
