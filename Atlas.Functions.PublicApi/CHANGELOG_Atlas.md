@@ -199,6 +199,13 @@ Feature flags permit greater control over the release of new features (see this 
   * New Terraform variable: `ATLAS_DATA_STATE_CRON_SCHEDULE` (default `0 0 * * * *`), for the app setting `AtlasDataState:CronSchedule`.
   * The MAC import now writes the row `Metadata/LastSuccessfulImport` to the MAC table (`AtlasMultipleAlleleCodes`) at the end of each successful run, also when it finds no new MACs. The event has `LastSuccessfulMacImportUtc` only after the first successful MAC import after you release this version (02:00 UTC by default, or call `ManuallyImportMacs`). The reads of the MACs do not read this row. If the write of this row fails, the import logs the exception and does not fail, because the MACs are already stored.
 
+#### Security
+* E: NuGet packages updated to fix known vulnerabilities (patch and minor versions only, no API change):
+  * `AutoMapper` 16.1.1 → 16.3.0 ([GHSA-gpwp-5797-mjff](https://github.com/advisories/GHSA-gpwp-5797-mjff), [GHSA-6vhm-j9h7-f9gh](https://github.com/advisories/GHSA-6vhm-j9h7-f9gh)).
+  * `Microsoft.Data.SqlClient` 7.0.1 → 7.1.2, for `System.Security.Cryptography.Pkcs` 9.0.21 ([GHSA-846f-f764-76mx](https://github.com/advisories/GHSA-846f-f764-76mx), [GHSA-2fmv-rv2c-59x7](https://github.com/advisories/GHSA-2fmv-rv2c-59x7)). `Atlas.MatchingAlgorithm.Data.Persistent` now references 7.1.2 directly: on its own, it got 6.1.1 from EF Core, but the apps already used 7.0.1.
+  * `Swashbuckle.AspNetCore` 10.3.1 referenced directly next to `AzureExtensions.Swashbuckle`, for `Microsoft.OpenApi` 2.7.5 ([GHSA-v5pm-xwqc-g5wc](https://github.com/advisories/GHSA-v5pm-xwqc-g5wc)).
+  * `Microsoft.AspNetCore.Mvc.NewtonsoftJson` 10.0.9 → 10.0.16 ([GHSA-ffhp-5cmr-mj35](https://github.com/advisories/GHSA-ffhp-5cmr-mj35)).
+
 ### 4.1.0
 
 #### Debug

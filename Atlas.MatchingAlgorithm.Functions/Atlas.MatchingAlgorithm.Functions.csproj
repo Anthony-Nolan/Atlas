@@ -16,8 +16,10 @@
     
     <ItemGroup>
         <PackageReference Include="AzureExtensions.Swashbuckle" Version="5.0.5" />
+        <!-- ATL-607: pinned above the version AzureExtensions.Swashbuckle pulls in, to get Microsoft.OpenApi 2.7.5+ (GHSA-v5pm-xwqc-g5wc). -->
+        <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
         <PackageReference Include="Microsoft.ApplicationInsights.SnapshotCollector" Version="1.4.6" />
-        <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.9" />
+        <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.16" />
 		<PackageReference Include="Microsoft.Azure.Core.NewtonsoftJson" Version="2.0.0" />
         <PackageReference Include="Microsoft.FeatureManagement" Version="4.5.0" />
         <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
