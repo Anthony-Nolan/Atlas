@@ -1,10 +1,13 @@
 resource "azurerm_application_insights" "atlas" {
   application_type     = "web"
   daily_data_cap_in_gb = var.APPLICATION_INSIGHTS_DAILY_DATA_CAP_IN_GB
-  location             = local.location
-  name                 = "${local.environment}-ATLAS"
-  resource_group_name  = azurerm_resource_group.atlas_resource_group.name
-  workspace_id         = azurerm_log_analytics_workspace.ai_workspace.id
+  // The apps send with Microsoft Entra ID (see the role assignment below). When this is false, telemetry sent with only
+  // the connection string, such as from a local machine, is rejected.
+  local_authentication_enabled = var.APPLICATION_INSIGHTS_LOCAL_AUTHENTICATION_ENABLED
+  location                     = local.location
+  name                         = "${local.environment}-ATLAS"
+  resource_group_name          = azurerm_resource_group.atlas_resource_group.name
+  workspace_id                 = azurerm_log_analytics_workspace.ai_workspace.id
 }
 
 resource "azurerm_log_analytics_workspace" "ai_workspace" {
