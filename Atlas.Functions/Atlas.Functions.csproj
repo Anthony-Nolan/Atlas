@@ -14,8 +14,10 @@
   </Target>
 
   <ItemGroup>
-    <PackageReference Include="AutoMapper" Version="16.1.1" />
+    <PackageReference Include="AutoMapper" Version="16.3.0" />
     <PackageReference Include="AzureExtensions.Swashbuckle" Version="5.0.5" />
+    <!-- ATL-607: pinned above the version AzureExtensions.Swashbuckle pulls in, to get Microsoft.OpenApi 2.7.5+ (GHSA-v5pm-xwqc-g5wc). -->
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
 	<PackageReference Include="Polly" Version="8.7.0" />
 
 	<FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -29,7 +31,7 @@
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.ServiceBus" Version="5.24.0" />
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.Timer" Version="4.3.1" />
 
-	<PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.9" />
+	<PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.16" />
     <PackageReference Include="Microsoft.Azure.Core.NewtonsoftJson" Version="2.0.0" />
   </ItemGroup>
 
