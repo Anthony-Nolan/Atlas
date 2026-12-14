@@ -14,6 +14,12 @@ namespace Atlas.MultipleAlleleCodeDictionary.ExternalInterface
     {
         public Task ImportLatestMacs();
         public Task RecreateMacTable();
+
+        /// <returns>
+        /// The end of the last successful MAC import, also of an import that stored no new MACs. Null before the first successful
+        /// import that recorded its success.
+        /// </returns>
+        public Task<DateTimeOffset?> GetLastSuccessfulImportTime();
     }
 
     internal class MacImporter : IMacImporter
@@ -72,7 +78,24 @@ namespace Atlas.MultipleAlleleCodeDictionary.ExternalInterface
                 throw;
             }
 
+            // The MACs are already stored, so a failure to record the time of the import must not fail the import or send its
+            // failure alert. The next successful import records the time again.
+            try
+            {
+                await macRepository.RecordSuccessfulImport();
+            }
+            catch (Exception e)
+            {
+                logger.SendException(e);
+            }
+
             logger.SendTrace($"{TracePrefix}Successfully finished MAC Import");
+        }
+
+        /// <inheritdoc />
+        public async Task<DateTimeOffset?> GetLastSuccessfulImportTime()
+        {
+            return await macRepository.GetLastSuccessfulImportTime();
         }
     }
 }

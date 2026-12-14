@@ -8,6 +8,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NUnit.Framework;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -116,4 +117,49 @@ internal class MacImportTests
         var importedMacs = await macRepository.GetAllMacs();
         importedMacs.Count().Should().Be(4);
     }
+
+    [Test]
+    public async Task GetLastSuccessfulImportTime_BeforeAnImport_ReturnsNull()
+    {
+        var lastSuccessfulImportTime = await macImporter.GetLastSuccessfulImportTime();
+
+        lastSuccessfulImportTime.Should().BeNull();
+    }
+
+    [Test]
+    public async Task GetLastSuccessfulImportTime_AfterAnImport_ReturnsTheTimeOfTheImport()
+    {
+        mockDownloader.DownloadAndUnzipStream().Returns(MacSourceFileBuilder.BuildMacFile(MacBuilder.New.Build(2)));
+
+        var beforeTheImport = DateTimeOffset.UtcNow;
+        await macImporter.ImportLatestMacs();
+        var afterTheImport = DateTimeOffset.UtcNow;
+
+        var lastSuccessfulImportTime = await macImporter.GetLastSuccessfulImportTime();
+
+        lastSuccessfulImportTime.Should().BeOnOrAfter(beforeTheImport.Add(-ClockTolerance))
+            .And.BeOnOrBefore(afterTheImport.Add(ClockTolerance));
+    }
+
+    [Test]
+    public async Task GetLastSuccessfulImportTime_AfterAnImportWithNoNewMacs_ReturnsALaterTimeThanTheImportBefore()
+    {
+        var macs = MacBuilder.New.Build(2).ToList();
+        mockDownloader.DownloadAndUnzipStream().Returns(MacSourceFileBuilder.BuildMacFile(macs));
+        await macImporter.ImportLatestMacs();
+        var timeOfTheFirstImport = await macImporter.GetLastSuccessfulImportTime();
+
+        // The storage server sets the timestamp in milliseconds or less: the wait gives the second write a later one.
+        await Task.Delay(TimeSpan.FromMilliseconds(50));
+        mockDownloader.DownloadAndUnzipStream().Returns(MacSourceFileBuilder.BuildMacFile(macs));
+        await macImporter.ImportLatestMacs();
+
+        var lastSuccessfulImportTime = await macImporter.GetLastSuccessfulImportTime();
+
+        timeOfTheFirstImport.Should().NotBeNull();
+        lastSuccessfulImportTime.Should().BeAfter(timeOfTheFirstImport.Value);
+    }
+
+    /// <summary>The storage server sets the timestamp with its own clock.</summary>
+    private static readonly TimeSpan ClockTolerance = TimeSpan.FromSeconds(5);
 }

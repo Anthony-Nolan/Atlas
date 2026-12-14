@@ -24,6 +24,12 @@ namespace Atlas.MatchingAlgorithm.Data.Persistent.Repositories
         ActiveDataRefreshRecord GetActiveRecord();
 
         /// <returns>
+        /// The most recently completed, successful refresh record - the record of the active database - with all its columns, not
+        /// tracked; or null if no refresh has completed yet. The same record as <see cref="GetActiveRecord"/>.
+        /// </returns>
+        Task<DataRefreshRecord> GetLastSuccessfulRecordAsync();
+
+        /// <returns>
         /// The latest refresh record that wrote to <paramref name="database"/>, open or closed, successful or not: the refresh
         /// that is filling it, or the last refresh that filled it. Null if no refresh has written to it. Not tracked.
         /// </returns>
@@ -209,6 +215,12 @@ namespace Atlas.MatchingAlgorithm.Data.Persistent.Repositories
                     lastCompletedRecord.Id,
                     lastCompletedRecord.Database.ParseToEnum<TransientDatabase>(),
                     lastCompletedRecord.HlaNomenclatureVersion);
+        }
+
+        /// <inheritdoc />
+        public async Task<DataRefreshRecord> GetLastSuccessfulRecordAsync()
+        {
+            return await SuccessfulRecordsNewestFirst().AsNoTracking().FirstOrDefaultAsync();
         }
 
         /// <inheritdoc />
@@ -451,10 +463,14 @@ namespace Atlas.MatchingAlgorithm.Data.Persistent.Repositories
 
         protected DataRefreshRecord GetLastSuccessfulRecord()
         {
+            return SuccessfulRecordsNewestFirst().FirstOrDefault();
+        }
+
+        private IQueryable<DataRefreshRecord> SuccessfulRecordsNewestFirst()
+        {
             return Context.DataRefreshRecords
                 .Where(r => r.RefreshEndUtc != null && r.WasSuccessful == true)
-                .OrderByDescending(r => r.RefreshEndUtc)
-                .FirstOrDefault();
+                .OrderByDescending(r => r.RefreshEndUtc);
         }
     }
 }
