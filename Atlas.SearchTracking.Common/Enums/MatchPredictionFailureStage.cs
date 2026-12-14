@@ -21,7 +21,10 @@ public enum MatchPredictionFailureStage
     /// <summary>Sequential path: the persistence of the search results.</summary>
     PersistSearchResults,
 
-    /// <summary>Sequential path: other orchestrator code, or a search tracking activity.</summary>
+    /// <summary>
+    /// Sequential path: other orchestrator code, or a search tracking activity.
+    /// Parallel path: the <c>MatchPredictionStarted</c> search tracking activity, which runs before the dispatch.
+    /// </summary>
     Orchestrator,
 
     /// <summary>

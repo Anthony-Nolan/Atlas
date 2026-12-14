@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SearchRequests.MatchPrediction_FailureInfo_Stage`, `SearchRequestMatchPredictions.FailureInfo_Stage` and `SearchRequestMatchingAlgorithmAttempts.FailureInfo_Stage`.
   It holds the name of the stage that failed, from the completion event (`MatchingAlgorithmCompleted` or `MatchPredictionCompleted`), as `FailureInfo_Type` holds the type.
   It is null for a successful completion, and for rows from before this version.
+* A search can have a match prediction result on `SearchRequests` (`MatchPrediction_IsSuccessful`, `MatchPrediction_FailureInfo_*`) and no
+  `SearchRequestMatchPredictions` row. This happens when `MatchPredictionStarted` was never sent, for example because its activity failed: the
+  `MatchPredictionCompleted` event is then saved on `SearchRequests` only, with a Warning trace, and no longer retried until it is dead-lettered.
 
 ## Earlier versions
 No data changelog was kept for Search Tracking before 4.2.0; see `Migrations/`.
