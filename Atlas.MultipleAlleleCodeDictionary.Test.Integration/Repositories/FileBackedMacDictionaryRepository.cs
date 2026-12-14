@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -17,6 +18,7 @@ namespace Atlas.MultipleAlleleCodeDictionary.Test.Integration.Repositories
     public class FileBackedMacDictionaryRepository : IMacRepository
     {
         private readonly IAppCache cache;
+        private DateTimeOffset? lastSuccessfulImportTime;
 
         // This class uses the same cache as the MacCacheServiceRepository,
         // which means that we'd be loading macs into the cache twice with the same key ... in the same call.
@@ -43,6 +45,17 @@ namespace Atlas.MultipleAlleleCodeDictionary.Test.Integration.Repositories
         public Task TruncateMacTable()
         {
             throw new System.NotImplementedException();
+        }
+
+        public Task RecordSuccessfulImport()
+        {
+            lastSuccessfulImportTime = DateTimeOffset.UtcNow;
+            return Task.CompletedTask;
+        }
+
+        public Task<DateTimeOffset?> GetLastSuccessfulImportTime()
+        {
+            return Task.FromResult(lastSuccessfulImportTime);
         }
 
         public Task<Mac> GetMac(string macCode)

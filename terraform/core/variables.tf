@@ -859,6 +859,12 @@ variable "WEBSITE_RUN_FROM_PACKAGE" {
   default = "1"
 }
 
+variable "ATLAS_DATA_STATE_CRON_SCHEDULE" {
+  type        = string
+  default     = "0 0 * * * *"
+  description = "CRON schedule (six-field NCrontab) for the timer that sends the custom event \"Atlas data state\" to Application Insights: the active matching database, the HLA nomenclature versions, and the times of the last data refresh, MAC import and haplotype frequency set import."
+}
+
 variable "ATLAS_FUNCTION_SEARCH_RELATED_HLA_METADATA_CACHE_SLIDING_EXPIRATION_SEC" {
   type     = number
   nullable = true

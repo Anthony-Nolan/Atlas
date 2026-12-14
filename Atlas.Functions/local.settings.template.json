@@ -5,6 +5,8 @@
 
     "AutoMapper:LicenseKey": "override-this",
 
+    "AtlasDataState:CronSchedule": "0 0 * * * *",
+
     "AtlasFunction:AzureStorage:MatchingConnectionString": "UseDevelopmentStorage=true",
     "AtlasFunction:AzureStorage:MatchingResultsBlobContainer": "matching-algorithm-results",
 
