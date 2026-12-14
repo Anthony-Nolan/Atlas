@@ -141,6 +141,19 @@ namespace Atlas.MultipleAlleleCodeDictionary.Test.UnitTests
         }
 
         [Test]
+        public async Task ImportMacs_WhenTheRecordOfTheSuccessfulImportFails_LogsTheExceptionAndDoesNotFailTheImport()
+        {
+            var exception = fixture.Create<Exception>();
+            mockRepository.RecordSuccessfulImport().Throws(exception);
+
+            var act = () => macImporter.ImportLatestMacs();
+
+            await act.Should().NotThrowAsync();
+            mockLogger.Received(1).SendException(exception);
+            await mockNotificationSender.DidNotReceiveWithAnyArgs().SendAlert(default, default, default, default);
+        }
+
+        [Test]
         public async Task GetLastSuccessfulImportTime_ReturnsTheTimeThatTheRepositoryReads()
         {
             var lastSuccessfulImportTime = fixture.Create<DateTimeOffset>();

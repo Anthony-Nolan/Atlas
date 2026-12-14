@@ -197,7 +197,7 @@ Feature flags permit greater control over the release of new features (see this 
   * The event has no patient information, and it is not sampled. It is sent at the `Info` level: an app whose `ApplicationInsights:LogLevel` is above `Info` sends no event.
   * To read `LatestPublishedHlaNomenclatureVersion`, the Atlas functions app now downloads `Allelelist_history.txt` (29 MB on 20 Nov 2026) from `HlaMetadataDictionary:HlaNomenclatureSourceUrl`, about once a day for each instance. Before, only the data refresh downloaded this file. If the download fails, the app logs the exception as a warning and sends the event without this value.
   * New Terraform variable: `ATLAS_DATA_STATE_CRON_SCHEDULE` (default `0 0 * * * *`), for the app setting `AtlasDataState:CronSchedule`.
-  * The MAC import now writes the row `Metadata/LastSuccessfulImport` to the MAC table (`AtlasMultipleAlleleCodes`) at the end of each successful run, also when it finds no new MACs. The event has `LastSuccessfulMacImportUtc` only after the first successful MAC import after you release this version (02:00 UTC by default, or call `ManuallyImportMacs`). The reads of the MACs do not read this row.
+  * The MAC import now writes the row `Metadata/LastSuccessfulImport` to the MAC table (`AtlasMultipleAlleleCodes`) at the end of each successful run, also when it finds no new MACs. The event has `LastSuccessfulMacImportUtc` only after the first successful MAC import after you release this version (02:00 UTC by default, or call `ManuallyImportMacs`). The reads of the MACs do not read this row. If the write of this row fails, the import logs the exception and does not fail, because the MACs are already stored.
 
 ### 4.1.0
 

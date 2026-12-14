@@ -78,7 +78,17 @@ namespace Atlas.MultipleAlleleCodeDictionary.ExternalInterface
                 throw;
             }
 
-            await macRepository.RecordSuccessfulImport();
+            // The MACs are already stored, so a failure to record the time of the import must not fail the import or send its
+            // failure alert. The next successful import records the time again.
+            try
+            {
+                await macRepository.RecordSuccessfulImport();
+            }
+            catch (Exception e)
+            {
+                logger.SendException(e);
+            }
+
             logger.SendTrace($"{TracePrefix}Successfully finished MAC Import");
         }
 
