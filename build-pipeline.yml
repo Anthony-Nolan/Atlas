@@ -1,5 +1,10 @@
+# The pipeline's settings in Azure DevOps override the `trigger` and `pr` sections below ("Override the YAML trigger from here"),
+# so a change here has no effect: change the branches there, and keep these sections the same.
+# See README_Deployment.md#system-tests.
 trigger:
   - master
+  - rc/*
+  - hotfix/*
 
 variables:
   # SQL Server runs in a container on each integration test agent, so this password never leaves the agent.
@@ -8,10 +13,13 @@ variables:
   - name: sqlServerConnection
     value: 'Server=localhost,1433;User ID=sa;Password=$(sqlSaPassword);MultipleActiveResultSets=True;TrustServerCertificate=True;'
 
-pr: none
+pr:
+  - master
+  - rc/*
+  - hotfix/*
 
 # Build and Build Tests run in parallel; Unit Tests and Integration Tests run the test projects that Build Tests built, in parallel.
-# Publish pushes the images only once the build and every test have succeeded.
+# Publish pushes the images only once the build and every test have succeeded, and never for a pull request build.
 stages:
 - stage: Build
   jobs:
@@ -592,11 +600,13 @@ stages:
             ConnectionStrings__RepeatSearchSql: '$(sqlServerConnection)Initial Catalog=AtlasRepeatSearchIntegrationTests;'
 
 # The images are built from the sources, in Docker, so this stage needs nothing from the Build stage.
+# A pull request build does not publish: it builds unmerged code, which must not be pushed as `latest`, or with a build number a release could use.
 - stage: Publish
   dependsOn:
   - Build
   - Unit_Tests
   - Integration_Tests
+  condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
   jobs:
   - job: Docker_Images
     strategy:
