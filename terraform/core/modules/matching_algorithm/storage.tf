@@ -19,3 +19,20 @@ resource "azurerm_storage_container" "search_matching_results_blob_container" {
   storage_account_id    = var.azure_storage.id
   container_access_type = "private"
 }
+// The roles the Functions host needs on its host storage account (AzureWebJobsStorage) when it connects with an identity.
+// See the equivalent comment in the root module's storage.tf, including why there is no time_sleep.
+locals {
+  function_host_storage_roles = toset([
+    "Storage Blob Data Owner",
+    "Storage Queue Data Contributor",
+    "Storage Table Data Contributor",
+  ])
+}
+
+resource "azurerm_role_assignment" "function_apps_identity_matching_function_storage" {
+  for_each = local.function_host_storage_roles
+
+  scope                = azurerm_storage_account.matching_function_storage.id
+  role_definition_name = each.key
+  principal_id         = var.function_apps_identity.principal_id
+}
