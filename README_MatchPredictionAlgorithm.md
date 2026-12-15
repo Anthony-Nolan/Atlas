@@ -638,6 +638,9 @@ The following settings require real values to run locally:
 ```
 All other settings have safe defaults for local development (Azurite for storage, local SQL Server for the database).
 The worker sends no telemetry locally unless you set `ApplicationInsights:ConnectionString` to the connection string of an Application Insights resource.
+Use a resource of your own that has local authentication on, not `<ENV>-ATLAS`: local authentication is off there, so
+it accepts only telemetry sent with Microsoft Entra ID as the managed identity of the apps, and rejects telemetry from a
+local machine.
 
 The Worker also connects to the matching algorithm's databases, to read and store precomputed donor genotype sets (see
 [Precomputed donor genotype sets](#precomputed-donor-genotype-sets-search)): `ConnectionStrings:MatchingPersistentSql`
