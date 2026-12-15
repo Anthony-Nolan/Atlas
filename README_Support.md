@@ -1159,7 +1159,7 @@ In this case, identify the *actual* last imported MAC manually, and update the "
 
 A failure of the import after the re-sync of the metadata also sends the High alert "MAC Import failed" and the exception, as each other failure does. Before 4.2.0, it sent neither.
 
-### Application Insights event
+### Application Insights event of the MAC import
 
 Each run of the MAC import (the timer `ImportMacs` or `ManuallyImportMacs` of the Atlas functions app, `<ENV>-ATLAS-FUNCTIONS`) sends the custom event
 `MAC import completed` at its end.
