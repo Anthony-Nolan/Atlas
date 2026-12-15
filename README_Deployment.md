@@ -383,6 +383,14 @@ override the `trigger` and `pr` sections of the YAML, so change the branches in 
 The "rc/hotfix branch rules" ruleset in GitHub requires the "Atlas Build" check to pass before a pull request into `rc/*` or `hotfix/*` can be merged.
 To run the tests on another branch, run the pipeline manually, and choose the branch.
 
+The pipeline does not build pull requests from forks. The repository is public, so a pull request from a fork can change the pipeline's
+YAML and scripts, and a build of it could use the project's service connections and secrets. To build an outside contribution,
+review it, push it to a branch in this repository, and open the pull request from that branch. Two settings in Azure DevOps keep it so:
+- the pipeline's PR trigger settings (Edit > ... > Triggers > Pull request validation): "Build pull requests from forks of this repository" is off;
+- the Atlas project's pipeline settings (Project settings > Pipelines > Settings): "Limit building pull requests from forked GitHub repositories" is
+  set to "Securely build pull requests from forked repositories". So no pipeline in the project can give a fork build secrets or a full access
+  token, and a fork build needs a team member's comment to start.
+
 Its stages:
 - Build, and Build Tests, run in parallel. Build Tests builds the unit and integration test projects once, and publishes them as the `Tests` artifact.
 - Unit Tests and Integration Tests run the test projects from the `Tests` artifact, in parallel.
