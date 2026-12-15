@@ -374,13 +374,19 @@ Once terraform has created ATLAS resources for the first time, certain actions m
 
 ## System Tests
 
-The build pipeline ("build-pipeline.yml") runs the unit tests, the integration test suites and the matching validation tests on every commit to `master`.
-To run them on another branch, run the pipeline manually, and choose the branch.
+The build pipeline ("build-pipeline.yml") runs the unit tests, the integration test suites and the matching validation tests:
+- on every push to `master`, `rc/*` and `hotfix/*`;
+- on every pull request into `master`, `rc/*` and `hotfix/*`. A pull request build does not run the Publish stage, so it pushes no Docker images.
+
+These triggers are set in the pipeline's settings in Azure DevOps (Edit > ... > Triggers, "Override the YAML trigger from here"). The settings
+override the `trigger` and `pr` sections of the YAML, so change the branches in the settings, and keep the YAML the same.
+The "rc/hotfix branch rules" ruleset in GitHub requires the "Atlas Build" check to pass before a pull request into `rc/*` or `hotfix/*` can be merged.
+To run the tests on another branch, run the pipeline manually, and choose the branch.
 
 Its stages:
 - Build, and Build Tests, run in parallel. Build Tests builds the unit and integration test projects once, and publishes them as the `Tests` artifact.
 - Unit Tests and Integration Tests run the test projects from the `Tests` artifact, in parallel.
-- Publish builds and pushes the Docker images, only once the build and every test have succeeded.
+- Publish builds and pushes the Docker images, only once the build and every test have succeeded, and not for a pull request build.
 
 The integration tests need no Azure resources, and no pipeline variables or secrets:
 - Each job of the Integration Tests stage starts what its tests need in a container on the build agent (see "build-pipeline-run-tests.yml"):
