@@ -72,7 +72,8 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
             // result persistence, log upload, and completion tracking from here on
             if (notification.SearchRequest?.ParallelMatchPrediction == true)
             {
-                await SendMatchPredictionProcessInitiated(context, new MatchPredictionProcessInitiatedParameters { SearchIdentifier = trackingSearchIdentifier, OriginalSearchIdentifier = originalSearchIdentifier, InitiationTimeUtc = orchestrationStartTime, IsParallelMatchPrediction = true, IsPrecomputedMatchPrediction = notification.SearchRequest?.UsePrecomputedGenotypeSets == true });
+                await SendParallelMatchPredictionProcessInitiated(
+                    context, notification, requestInfo, orchestrationStartTime, trackingSearchIdentifier, originalSearchIdentifier);
                 await PrepareAndDispatchParallelMatchPredictionBatches(
                     context, notification, requestInfo, orchestrationStartTime, trackingSearchIdentifier, originalSearchIdentifier);
                 return new SearchOrchestrationOutput { MatchingDonorCount = notification.NumberOfResults ?? -1 };
@@ -200,7 +201,8 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
             // result persistence, log upload, and completion tracking from here on
             if (notification.SearchRequest?.ParallelMatchPrediction == true)
             {
-                await SendMatchPredictionProcessInitiated(context, new MatchPredictionProcessInitiatedParameters { SearchIdentifier = trackingSearchIdentifier, OriginalSearchIdentifier = originalSearchIdentifier, InitiationTimeUtc = orchestrationStartTime, IsParallelMatchPrediction = true, IsPrecomputedMatchPrediction = notification.SearchRequest?.UsePrecomputedGenotypeSets == true });
+                await SendParallelMatchPredictionProcessInitiated(
+                    context, notification, requestInfo, orchestrationStartTime, trackingSearchIdentifier, originalSearchIdentifier);
                 await PrepareAndDispatchParallelMatchPredictionBatches(
                     context, notification, requestInfo, orchestrationStartTime, trackingSearchIdentifier, originalSearchIdentifier);
                 return new SearchOrchestrationOutput { MatchingDonorCount = notification.NumberOfResults ?? -1 };
@@ -287,6 +289,73 @@ namespace Atlas.Functions.DurableFunctions.Search.Orchestration
                     DonorsPerBatch = matchPredictionProcessingBatchSize,
                     TotalNumberOfBatches = matchPredictionNumberOfBatches
                 });
+            }
+        }
+
+        /// <summary>
+        /// Parallel path: sends the <c>MatchPredictionStarted</c> search tracking event. If the activity still fails after its retries,
+        /// reports the failure as the sequential path does: logs the exception with the <see cref="MatchPredictionFailureStage.Orchestrator"/>
+        /// stage, sends the failure notification to the search consumer, and sends the completed event, then re-throws.
+        /// Without this, the orchestration would fail with no notification and no completed event.
+        /// </summary>
+        private async Task SendParallelMatchPredictionProcessInitiated(
+            TaskOrchestrationContext context,
+            MatchingResultsNotification notification,
+            SearchRequestIdentifiers requestInfo,
+            DateTime orchestrationStartTime,
+            Guid trackingSearchIdentifier,
+            Guid? originalSearchIdentifier)
+        {
+            try
+            {
+                await SendMatchPredictionProcessInitiated(context, new MatchPredictionProcessInitiatedParameters
+                {
+                    SearchIdentifier = trackingSearchIdentifier,
+                    OriginalSearchIdentifier = originalSearchIdentifier,
+                    InitiationTimeUtc = orchestrationStartTime,
+                    IsParallelMatchPrediction = true,
+                    IsPrecomputedMatchPrediction = notification.SearchRequest?.UsePrecomputedGenotypeSets == true
+                });
+            }
+            catch (Exception e)
+            {
+                const MatchPredictionFailureStage stage = MatchPredictionFailureStage.Orchestrator;
+
+                if (!context.IsReplaying)
+                {
+                    logger.SendException(e, LogLevel.Error, new Dictionary<string, string>
+                    {
+                        { "Stage", stage.ToString() },
+                        { "SearchRequestId", requestInfo.SearchRequestId }
+                    });
+                }
+
+                try
+                {
+                    await SendFailureNotification(context, requestInfo, stage.ToString());
+                }
+                finally
+                {
+                    // Sent even if the notification fails, as in the `finally` of the sequential path. Search Tracking has no match
+                    // prediction row for this search, so it saves the failure on the search request only.
+                    await SendMatchPredictionProcessCompleted(context, new MatchPredictionProcessCompletedParameters
+                    {
+                        SearchIdentifier = trackingSearchIdentifier,
+                        OriginalSearchIdentifier = originalSearchIdentifier,
+                        IsSuccessful = false,
+                        FailureInfo = new MatchPredictionFailureInfo
+                        {
+                            Type = MatchPredictionFailureType.UnexpectedError,
+                            Stage = stage,
+                            ExceptionStacktrace = e.ToString(),
+                            Message = e.Message
+                        },
+                        DonorsPerBatch = null,
+                        TotalNumberOfBatches = null
+                    });
+                }
+
+                throw;
             }
         }
 

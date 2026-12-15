@@ -218,6 +218,47 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
             actualMatchPredictionEntity.FailureInfo_Stage.Should().BeNull();
         }
 
+        [Test]
+        public async Task TrackMatchPredictionCompletedEvent_WhenMatchPredictionRowExists_ReturnsTrue()
+        {
+            await CreateDefaultMatchPrediction();
+            var completedEvent = new MatchPredictionCompletedEvent
+            {
+                SearchIdentifier = new Guid("aaaaaaaa-bbbb-cccc-dddd-000000000000"),
+                CompletionTimeUtc = fixture.Create<DateTime>(),
+                CompletionDetails = new MatchPredictionCompletionDetails { IsSuccessful = true }
+            };
+
+            var saved = await matchPredictionRepository.TrackCompletedEvent(completedEvent);
+
+            saved.Should().BeTrue();
+        }
+
+        [Test]
+        public async Task TrackMatchPredictionCompletedEvent_WhenNoMatchPredictionRow_ReturnsFalseWithoutThrowingOrCreatingARow()
+        {
+            // MatchPredictionStarted was never saved: the search request exists, its match prediction row does not.
+            var completedEvent = new MatchPredictionCompletedEvent
+            {
+                SearchIdentifier = new Guid("aaaaaaaa-bbbb-cccc-dddd-000000000000"),
+                CompletionTimeUtc = fixture.Create<DateTime>(),
+                CompletionDetails = new MatchPredictionCompletionDetails
+                {
+                    IsSuccessful = false,
+                    FailureInfo = new MatchPredictionFailureInfo
+                    {
+                        Type = MatchPredictionFailureType.UnexpectedError,
+                        Stage = MatchPredictionFailureStage.Orchestrator,
+                    }
+                }
+            };
+
+            var saved = await matchPredictionRepository.TrackCompletedEvent(completedEvent);
+
+            saved.Should().BeFalse();
+            SearchTrackingContext.SearchRequestMatchPredictions.Should().BeEmpty();
+        }
+
         private async Task CreateDefaultMatchPrediction()
         {
             var matchPrediction = MatchPredictionEntityBuilder.Default.Build();
