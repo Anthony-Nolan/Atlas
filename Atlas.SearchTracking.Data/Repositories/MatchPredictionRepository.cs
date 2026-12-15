@@ -10,7 +10,15 @@ namespace Atlas.SearchTracking.Data.Repositories
     {
         Task TrackStartedEvent(MatchPredictionStartedEvent matchPredictionStartedEvent);
 
-        Task TrackCompletedEvent(MatchPredictionCompletedEvent matchPredictionCompletedEvent);
+        /// <summary>
+        /// Saves the completion on the match prediction row of the search.
+        /// </summary>
+        /// <returns>
+        /// False, and nothing is saved, when the search has no match prediction row. This happens when the <c>MatchPredictionStarted</c>
+        /// event was never sent, for example because its activity failed. Search Tracking gets the events of a search in order (one
+        /// session per search), so the row does not come later, and a retry would not help.
+        /// </returns>
+        Task<bool> TrackCompletedEvent(MatchPredictionCompletedEvent matchPredictionCompletedEvent);
 
         Task TrackTimingEvent(MatchPredictionTimingEvent matchPredictionTimingEvent, SearchTrackingEventType eventType);
 
@@ -46,11 +54,16 @@ namespace Atlas.SearchTracking.Data.Repositories
             await context.SaveChangesAsync();
         }
 
-        public async Task TrackCompletedEvent(MatchPredictionCompletedEvent matchPredictionCompletedEvent)
+        public async Task<bool> TrackCompletedEvent(MatchPredictionCompletedEvent matchPredictionCompletedEvent)
         {
             var id = await GetSearchRequestIdByIdentifier(matchPredictionCompletedEvent.SearchIdentifier);
 
-            var matchPrediction = await GetRequiredMatchPredictionTiming(id);
+            var matchPrediction = await MatchPredictionTimings.FirstOrDefaultAsync(x => x.SearchRequestId == id);
+            if (matchPrediction == null)
+            {
+                return false;
+            }
+
             var completionDetails = matchPredictionCompletedEvent.CompletionDetails;
 
             matchPrediction.CompletionTimeUtc = matchPredictionCompletedEvent.CompletionTimeUtc;
@@ -60,6 +73,7 @@ namespace Atlas.SearchTracking.Data.Repositories
             matchPrediction.FailureInfo_Type = completionDetails.FailureInfo?.Type;
             matchPrediction.FailureInfo_Stage = completionDetails.FailureInfo?.Stage;
             await context.SaveChangesAsync();
+            return true;
         }
 
         public async Task TrackTimingEvent(MatchPredictionTimingEvent matchPredictionTimingEvent, SearchTrackingEventType eventType)

@@ -7,6 +7,7 @@ using NUnit.Framework;
 using Atlas.SearchTracking.Common.Enums;
 using AutoFixture;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 
 namespace Atlas.SearchTracking.Test.Services
 {
@@ -16,6 +17,7 @@ namespace Atlas.SearchTracking.Test.Services
         private ISearchRequestRepository searchRequestRepository;
         private ISearchRequestMatchingAlgorithmAttemptsRepository searchRequestMatchingAlgorithmAttemptsRepository;
         private IMatchPredictionRepository matchPredictionRepository;
+        private ILogger<SearchTrackingEventProcessor> logger;
 
         private ISearchTrackingEventProcessor searchTrackingEventProcessor;
 
@@ -28,11 +30,14 @@ namespace Atlas.SearchTracking.Test.Services
             searchRequestRepository = Substitute.For<ISearchRequestRepository>();
             searchRequestMatchingAlgorithmAttemptsRepository = Substitute.For<ISearchRequestMatchingAlgorithmAttemptsRepository>();
             matchPredictionRepository = Substitute.For<IMatchPredictionRepository>();
+            matchPredictionRepository.TrackCompletedEvent(Arg.Any<MatchPredictionCompletedEvent>()).Returns(true);
+            logger = Substitute.For<ILogger<SearchTrackingEventProcessor>>();
 
             searchTrackingEventProcessor = new SearchTrackingEventProcessor(
                 searchRequestRepository,
                 matchPredictionRepository,
-                searchRequestMatchingAlgorithmAttemptsRepository);
+                searchRequestMatchingAlgorithmAttemptsRepository,
+                logger);
         }
 
         [Test]
@@ -266,6 +271,49 @@ namespace Atlas.SearchTracking.Test.Services
                 Arg.Is<MatchPredictionCompletedEvent>(e => e.CompletionDetails.FailureInfo!.Stage == stage));
             await searchRequestRepository.Received(1).TrackMatchPredictionCompletedEvent(
                 Arg.Is<MatchPredictionCompletedEvent>(e => e.CompletionDetails.FailureInfo!.Stage == stage));
+        }
+
+        [Test]
+        public async Task SearchTrackingEventProcessor_WhenMatchPredictionCompletedHasNoMatchPredictionRow_SavesTheSearchRequestAndLogsAWarningWithoutThrowing()
+        {
+            var completedEvent = fixture.Build<MatchPredictionCompletedEvent>()
+                .With(e => e.CompletionDetails, fixture.Build<MatchPredictionCompletionDetails>()
+                    .With(d => d.IsSuccessful, false)
+                    .With(d => d.FailureInfo, fixture.Build<MatchPredictionFailureInfo>()
+                        .With(f => f.Stage, MatchPredictionFailureStage.Orchestrator)
+                        .Create())
+                    .Create())
+                .Create();
+            matchPredictionRepository.TrackCompletedEvent(Arg.Any<MatchPredictionCompletedEvent>()).Returns(false);
+
+            var act = () => searchTrackingEventProcessor.HandleEvent(
+                JsonConvert.SerializeObject(completedEvent), SearchTrackingEventType.MatchPredictionCompleted);
+
+            await act.Should().NotThrowAsync();
+            await searchRequestRepository.Received(1).TrackMatchPredictionCompletedEvent(
+                Arg.Is<MatchPredictionCompletedEvent>(e => e.CompletionDetails.FailureInfo!.Stage == MatchPredictionFailureStage.Orchestrator));
+            logger.Received(1).Log(
+                LogLevel.Warning,
+                Arg.Any<EventId>(),
+                Arg.Any<Arg.AnyType>(),
+                Arg.Any<Exception>(),
+                Arg.Any<Func<Arg.AnyType, Exception?, string>>());
+        }
+
+        [Test]
+        public async Task SearchTrackingEventProcessor_WhenMatchPredictionCompletedHasAMatchPredictionRow_DoesNotLogAWarning()
+        {
+            var completedEvent = fixture.Create<MatchPredictionCompletedEvent>();
+
+            await searchTrackingEventProcessor.HandleEvent(
+                JsonConvert.SerializeObject(completedEvent), SearchTrackingEventType.MatchPredictionCompleted);
+
+            logger.DidNotReceive().Log(
+                LogLevel.Warning,
+                Arg.Any<EventId>(),
+                Arg.Any<Arg.AnyType>(),
+                Arg.Any<Exception>(),
+                Arg.Any<Func<Arg.AnyType, Exception?, string>>());
         }
 
         [Test]

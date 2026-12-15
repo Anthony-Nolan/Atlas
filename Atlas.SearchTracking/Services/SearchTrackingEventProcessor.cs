@@ -2,6 +2,7 @@
 using Newtonsoft.Json;
 using Atlas.SearchTracking.Common.Enums;
 using Atlas.SearchTracking.Common.Models;
+using Microsoft.Extensions.Logging;
 
 namespace Atlas.SearchTracking.Services
 {
@@ -15,14 +16,17 @@ namespace Atlas.SearchTracking.Services
         private readonly ISearchRequestRepository searchRequestRepository;
         private readonly IMatchPredictionRepository matchPredictionRepository;
         private readonly ISearchRequestMatchingAlgorithmAttemptsRepository searchRequestMatchingAlgorithmAttemptsRepository;
+        private readonly ILogger<SearchTrackingEventProcessor> logger;
 
         public SearchTrackingEventProcessor(ISearchRequestRepository searchRequestRepository,
             IMatchPredictionRepository matchPredictionRepository,
-            ISearchRequestMatchingAlgorithmAttemptsRepository searchRequestMatchingAlgorithmAttemptsRepository)
+            ISearchRequestMatchingAlgorithmAttemptsRepository searchRequestMatchingAlgorithmAttemptsRepository,
+            ILogger<SearchTrackingEventProcessor> logger)
         {
             this.searchRequestRepository = searchRequestRepository;
             this.matchPredictionRepository = matchPredictionRepository;
             this.searchRequestMatchingAlgorithmAttemptsRepository = searchRequestMatchingAlgorithmAttemptsRepository;
+            this.logger = logger;
         }
 
         public async Task HandleEvent(string body, SearchTrackingEventType eventType)
@@ -69,7 +73,18 @@ namespace Atlas.SearchTracking.Services
                     SearchTrackingEventType.MatchPredictionCompleted:
                     var matchPredictionCompletedEvent = JsonConvert.DeserializeObject<MatchPredictionCompletedEvent>(body);
                     await searchRequestRepository.TrackMatchPredictionCompletedEvent(matchPredictionCompletedEvent);
-                    await matchPredictionRepository.TrackCompletedEvent(matchPredictionCompletedEvent);
+                    if (!await matchPredictionRepository.TrackCompletedEvent(matchPredictionCompletedEvent))
+                    {
+                        // MatchPredictionStarted was never saved, for example because its activity failed. The SearchRequests columns
+                        // have the result and the failure stage, so the event is not retried until it is dead-lettered.
+                        logger.LogWarning(
+                            "Search {SearchIdentifier} has no match prediction row, so the {EventType} event was saved only on the search request. " +
+                            "IsSuccessful: {IsSuccessful}, failure stage: {FailureStage}.",
+                            matchPredictionCompletedEvent.SearchIdentifier,
+                            eventType,
+                            matchPredictionCompletedEvent.CompletionDetails.IsSuccessful,
+                            matchPredictionCompletedEvent.CompletionDetails.FailureInfo?.Stage);
+                    }
                     break;
                 case SearchTrackingEventType.MatchPredictionResultsSent:
                     var matchPredictionResultsSentEvent = JsonConvert.DeserializeObject<MatchPredictionResultsSentEvent>(body);
