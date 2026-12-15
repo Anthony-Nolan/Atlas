@@ -87,6 +87,8 @@ To contribute to Atlas, the following steps should be taken:
   - `review: #89: review markups`
 3. Create a Github Pull Request from your fork branch to the master branch of this repository.
 4. All code changes will then be reviewed by a code owner before they can be merged into the master branch.
+   The build pipeline does not run for pull requests from forks. After the review, a code owner pushes the changes to a branch in this
+   repository so that the build and tests run on them (see [System Tests](README_Deployment.md#system-tests)).
 5. If any testing fails post-merge, you may be asked by a repository owner to assist in fixes, as required.  
 
 ### Dependabot
