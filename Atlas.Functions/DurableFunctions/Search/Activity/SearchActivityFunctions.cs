@@ -258,20 +258,24 @@ namespace Atlas.Functions.DurableFunctions.Search.Activity
             resultSet.BlobStorageContainerName = resultSet.IsRepeatSearchSet ? azureStorageSettings.RepeatSearchResultsBlobContainer : azureStorageSettings.SearchResultsBlobContainer;
 
             resultSet.BatchedResult = true;
-            await logger.RunTimedAsync("Combining search results", async () =>
-                 await CombineAndUploadSearchResultBatches(
-                    resultSet.SearchRequestId,
-                    matchingResultsNotification.IsRepeatSearch,
-                    parameters.MatchPredictionResultLocations.ResultSet,
-                    matchingResultsNotification.BatchFolderName,
-                    resultSet.BlobStorageContainerName)
-            );
+            var hasResults = matchingResultsNotification.NumberOfResults > 0;
 
-            if (resultSet.Results == null && string.IsNullOrEmpty(matchingResultsNotification.BatchFolderName))
+            if (hasResults && string.IsNullOrWhiteSpace(matchingResultsNotification.BatchFolderName))
             {
                 throw new InvalidOperationException(
-                    $"Search {resultSet.SearchRequestId}: ProcessBatchedSearchResults returned null " +
-                    "but BatchFolderName is not set - consumers cannot re-hydrate results.");
+                    $"Search {resultSet.SearchRequestId}: {matchingResultsNotification.NumberOfResults} results were found " +
+                    "but BatchFolderName is not set, so consumers cannot read them.");
+            }
+
+            if (hasResults)
+            {
+                await logger.RunTimedAsync("Combining search results", async () =>
+                    await CombineAndUploadSearchResultBatches(
+                        resultSet.SearchRequestId,
+                        matchingResultsNotification.IsRepeatSearch,
+                        parameters.MatchPredictionResultLocations.ResultSet,
+                        matchingResultsNotification.BatchFolderName,
+                        resultSet.BlobStorageContainerName));
             }
 
             await searchResultsBlobUploader.UploadResults(resultSet, resultSet.BlobStorageContainerName, resultSet.ResultsFileName);
@@ -360,7 +364,7 @@ namespace Atlas.Functions.DurableFunctions.Search.Activity
                     }
                 }
                 var currentSearchResults = await ProcessSearchResults(searchRequestId, matchingResults, matchPredictionResultLocationsForCurrentDonors);
-                await searchResultsBlobUploader.UploadResults(currentSearchResults, blobStorageContainerName, $"{batchFolder}/{++batchNumber}.json");
+                await searchResultsBlobUploader.UploadResults(currentSearchResults, blobStorageContainerName, BatchedResultsFileNames.FileName(batchFolder, ++batchNumber));
             }
         }
 

@@ -158,6 +158,7 @@ namespace Atlas.MatchingAlgorithm.Test.Services.Search
 
             await searchServiceBusClient.Received().PublishToResultsNotificationTopic(Arg.Is<MatchingResultsNotification>(r =>
                 r.BatchFolderName.Equals(identifiedSearchRequest.Id)
+                && r.ResultsBatched == true
             ));
         }
 

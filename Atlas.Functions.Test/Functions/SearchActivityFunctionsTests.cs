@@ -1,5 +1,7 @@
+using Atlas.Client.Models.Search.Results;
 using Atlas.Client.Models.Search.Results.Matching;
 using Atlas.Client.Models.Search.Results.Matching.ResultSet;
+using Atlas.Client.Models.Search.Results.ResultSet;
 using Atlas.Common.ApplicationInsights;
 using Atlas.Common.AzureStorage.Blob;
 using Atlas.Common.ServiceBus;
@@ -133,6 +135,60 @@ internal class SearchActivityFunctionsTests
         // Prepare-batches tracking bracketing, keyed by the search id (no original for a non-repeat search)
         await matchPredictionSearchTrackingDispatcher.Received(1).ProcessPrepareBatchesStarted(searchIdentifier, null);
         await matchPredictionSearchTrackingDispatcher.Received(1).ProcessPrepareBatchesEnded(searchIdentifier, null);
+    }
+
+    [Test]
+    public async Task PersistSearchResults_WhenSearchHasNoResults_SucceedsWithoutCombiningAndUploadsResultSet()
+    {
+        var notification = CreateNotification(isRepeat: false);
+        notification.NumberOfResults = 0;
+        notification.BatchFolderName = null;
+        var (parameters, resultSet) = ArrangePersistResults(notification);
+
+        var act = () => functions.PersistSearchResults(parameters);
+
+        await act.Should().NotThrowAsync();
+        matchingResultsDownloader.DidNotReceiveWithAnyArgs().DownloadResults(default, default);
+        await searchResultsBlobUploader.Received(1).UploadResults(
+            resultSet, resultSet.BlobStorageContainerName, resultSet.ResultsFileName);
+        await searchCompletionMessageSender.Received(1).PublishResultsMessage(resultSet, parameters.SearchInitiated, null);
+    }
+
+    [TestCase("")]
+    [TestCase("   ")]
+    public async Task PersistSearchResults_WhenResultsFoundButNoBatchFolder_ThrowsBeforeCombiningUploadingOrPublishing(string batchFolderName)
+    {
+        var notification = CreateNotification(isRepeat: false);
+        notification.NumberOfResults = 5;
+        notification.BatchFolderName = batchFolderName;
+        var (parameters, _) = ArrangePersistResults(notification);
+
+        var act = () => functions.PersistSearchResults(parameters);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        matchingResultsDownloader.DidNotReceiveWithAnyArgs().DownloadResults(default, default);
+        await searchResultsBlobUploader.DidNotReceiveWithAnyArgs()
+            .UploadResults(default(OriginalSearchResultSet), default, default);
+        await searchCompletionMessageSender.DidNotReceiveWithAnyArgs()
+            .PublishResultsMessage<OriginalSearchResultSet>(default, default, default); ;
+    }
+
+    [Test]
+    public async Task PersistSearchResults_WhenResultsFoundButBatchFolderIsNull_ThrowsBeforeCombiningUploadingOrPublishing()
+    {
+        var notification = CreateNotification(isRepeat: false);
+        notification.NumberOfResults = 5;
+        notification.BatchFolderName = null!;
+        var (parameters, _) = ArrangePersistResults(notification);
+
+        var act = () => functions.PersistSearchResults(parameters);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        matchingResultsDownloader.DidNotReceiveWithAnyArgs().DownloadResults(default, default);
+        await searchResultsBlobUploader.DidNotReceiveWithAnyArgs()
+            .UploadResults<OriginalSearchResultSet>(default, default, default);
+        await searchCompletionMessageSender.DidNotReceiveWithAnyArgs()
+            .PublishResultsMessage<OriginalSearchResultSet>(default, default, default);
     }
 
     [Test]
@@ -350,5 +406,26 @@ internal class SearchActivityFunctionsTests
             .Do(call => publishedRequests = call.Arg<IEnumerable<ParallelMatchPredictionBatchRequest>>().ToList());
 
         return (parameters, runResult, blobLocations);
+    }
+
+    private (PersistSearchResultsFunctionParameters Parameters, OriginalSearchResultSet ResultSet)
+        ArrangePersistResults(MatchingResultsNotification notification)
+    {
+        var parameters = fixture.Build<PersistSearchResultsFunctionParameters>()
+            .With(p => p.MatchingResultsNotification, notification)
+            .Create();
+
+        var resultSet = fixture.Build<OriginalSearchResultSet>()
+            .With(r => r.SearchRequestId, notification.SearchRequestId)
+            .With(r => r.BlobStorageContainerName, notification.BlobStorageContainerName)
+            .Create();
+
+        matchingResultsDownloader
+            .DownloadSummary(notification.ResultsFileName, notification.IsRepeatSearch)
+            .Returns(Substitute.For<ResultSet<MatchingAlgorithmResult>>());
+
+        resultsCombiner.BuildResultsSummary(default, default, default).ReturnsForAnyArgs(resultSet);
+
+        return (parameters, resultSet);
     }
 }
