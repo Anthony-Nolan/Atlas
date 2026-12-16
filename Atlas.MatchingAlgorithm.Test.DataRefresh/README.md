@@ -12,24 +12,34 @@ it tests, with `run-in-containers.sh`. The Atlas build runs the other tests of t
 
 | Test | Manual case | What it checks |
 |---|---|---|
-| `DataRefreshHappyPathTests` (with Redis, without Redis) | TC-99, Happy path | A manual refresh runs every stage, the worker computes every batch, every donor gets its genotype sets, support gets the notifications and no alert, the completion message says the refresh succeeded, and the apps write to Redis only when the cache is on (keys beyond those that the import of the frequency set writes). |
-| `FailedPrecomputationBatchesTests` | TC-101, Failed Precomputation Batches Below Threshold (a variant: see below) | The worker starts broken (its frequency-set lookup times out) and fails exactly 2 batches, for good; the worker is fixed (its host restarts) and computes the rest. The failed donors are below the threshold (0.75), which all of them failing would be above. The run is `CompletedWithFailures`, the refresh succeeds, and support gets one medium-priority summary alert. |
+| `DataRefreshHappyPathTests` (with Redis, without Redis) | TC-99, Happy path | A manual refresh empties the dormant database, leaves the active one as it is, and runs every stage, and its record has the right values during the refresh and after it. The worker computes every batch, and the example donors have their donor, log, HLA and genotype set rows, which agree with the debug endpoint `ComputeGenotypeSets`. Support gets the notifications and no alert, the completion message says the refresh succeeded, and the apps write to Redis only when the cache is on (keys beyond those that the import of the frequency set writes). |
+| `FailedPrecomputationBatchesTests`, unreachable database | TC-101, Failed Precomputation Batches Below Threshold | The worker starts with the connection string of a server that does not exist, so its batches fail, get one retry and fail for good. After the first of them the worker is fixed (its host restarts) and computes the rest, retries included. The run is `CompletedWithFailures`, the refresh succeeds, and support gets one medium-priority summary alert, whose text is checked in full. |
+| `FailedPrecomputationBatchesTests`, below threshold | - (a variant of TC-101: see below) | The worker starts broken (its frequency-set lookup times out) and fails exactly 2 batches, for good; the worker is fixed and computes the rest. The failed donors are below the threshold (0.75), which all of them failing would be above. |
+| `LeftoverDataTests` | - | Unit test of the test data: the happy path test puts old rows into every table of the transient database, except those that a refresh keeps. It needs no containers. |
 | `FunctionCatalogTests` | - | Unit tests of the hosting: every function of the Data Refresh app is one the test host can run. They need no containers, and the Atlas build runs them with the unit tests. |
 
-Each test takes 2 to 3 minutes, mostly the migrations of the five databases and the refresh's own polling.
+Each test takes 2 to 5 minutes, mostly the migrations of the five databases and the refresh's own polling.
 
-`FailedPrecomputationBatchesTests` breaks the worker in another way than the manual case QA-2911, so that it fails an exact
-number of batches:
+The two tests of `FailedPrecomputationBatchesTests` break the worker in different ways:
 
-| | QA-2911 (manual) | `FailedPrecomputationBatchesTests` |
+| | Unreachable database (TC-101) | Below threshold (the variant) |
 |---|---|---|
-| How the worker is broken | `ConnectionStrings__MatchPredictionSql` to a server that does not exist: a `SqlException` 11001, which the precomputation counts as an error of unknown cause | The frequency-set lookup throws a `TimeoutException`: a known temporary error |
+| How the worker is broken | `ConnectionStrings:MatchPredictionSql` to a server that does not exist: the precomputation counts it as an error of unknown cause | The frequency-set lookup throws a `TimeoutException`: a known temporary error |
 | What a batch does | Tries every group, then fails | Stops at the first group, and fails |
-| Failed batches | All of them | 2, then the worker is fixed |
+| Failed batches | Those that fail for good before the worker is fixed | Exactly 2 |
 | `MaxBatchRetries` / `MaxFailedDonorFraction` | 1 / 1 | 0 / 0.75 |
 
-Both end with the failed batches `PermanentlyFailed`, a successful refresh and one summary alert. The path of an error of
-unknown cause is not covered here: keep the manual case for it.
+## Testiny
+
+`[TestinyCase(101)]` on a test or a fixture links it to the manual case TC-101. `run-in-containers.sh` writes the NUnit XML results
+to `<results folder>/nunit/Atlas.MatchingAlgorithm.Test.DataRefresh.xml`, with the case as the property `TestinyCase`. The
+"Testiny results" stage of the E2E pipeline reads the links from such files (see "Testiny" in the README of `Atlas.Auto.Tests`).
+When the tests leave out steps of the case, give the coverage in percent: `[TestinyCase(99, coverage: 90)]`. That README says what
+the stage writes for it.
+
+TC-101 is linked in full. TC-99 is linked at 90: `DataRefreshHappyPathTests` leaves out the tables of the HLA Metadata Dictionary
+in storage (steps 6 and 7), the replicas of the worker's container app (step 12), the import of a donor from a file, and
+`LastSafelyProcessedDonor` of the record (a part of step 5: the app writes it only from the third batch of 2000 donors).
 
 ## How the apps are hosted
 
@@ -43,8 +53,8 @@ unknown cause is not covered here: keep the manual case for it.
   - Timer triggers: their six-field CRON schedules, without overlap.
   - HTTP triggers: invoked by the test (`InvokeHttp`).
 - **Precompute worker**: `WebApplicationFactory` over its `Program`, with its `appsettings.json` and the test settings on top.
-  It takes 4 batches at a time, as Terraform deploys it (`MATCHING_PRECOMPUTE_WORKER_MAX_CONCURRENT_CALLS`); the broken worker
-  of `FailedPrecomputationBatchesTests` takes one at a time, so that it fails exactly the batches it should.
+  It takes 4 batches at a time, as Terraform deploys it (`MATCHING_PRECOMPUTE_WORKER_MAX_CONCURRENT_CALLS`); the broken workers
+  of `FailedPrecomputationBatchesTests` take one at a time, so that only a few batches fail for good.
 - The settings are the apps' local defaults (`local.settings.template.json`, `appsettings.json`), with the test settings on
   top: not the values Terraform deploys, except where a test setting says so.
 - Both use the file-backed HLA Metadata Dictionary (version 3330) and MAC dictionary of the tests, and write their telemetry to one
@@ -59,6 +69,9 @@ Server and a Redis.
 It seeds 40 donors into the donor store, typed from two haplotypes, and a global haplotype frequency set of those two haplotypes.
 A and B are typed at the first field (XX codes): the precomputation stores genotype sets only for typings that are ambiguous at
 small g group level.
+The happy path test adds the example donors (`TestData.ExampleDonors`), one for each way to store a typing: unambiguous (nothing is
+stored), ambiguous at C, at DQB1, at both, or at A and B, and not represented by the frequency set. It also puts old rows into both
+transient databases: the refresh must delete those of the dormant database, and keep those of the active one.
 
 ## Running locally
 

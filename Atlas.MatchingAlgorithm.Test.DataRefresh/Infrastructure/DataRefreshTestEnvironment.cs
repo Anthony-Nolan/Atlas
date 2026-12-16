@@ -2,6 +2,7 @@ using Atlas.Client.Models.SupportMessages;
 using Atlas.MatchingAlgorithm.Client.Models.DataRefresh;
 using Atlas.MatchingAlgorithm.Data.Persistent.Models;
 using Atlas.MatchingAlgorithm.Test.DataRefresh.Hosting;
+using AwesomeAssertions;
 using Azure.Messaging.ServiceBus;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +11,8 @@ using NUnit.Framework;
 using StackExchange.Redis;
 using PersistentContextFactory = Atlas.MatchingAlgorithm.Data.Persistent.Context.ContextFactory;
 using TransientContextFactory = Atlas.MatchingAlgorithm.Data.Context.ContextFactory;
+using StoreContextFactory = Atlas.DonorImport.Data.Context.ContextFactory;
+using StoreDonor = Atlas.DonorImport.Data.Models.Donor;
 
 namespace Atlas.MatchingAlgorithm.Test.DataRefresh.Infrastructure;
 
@@ -37,7 +40,7 @@ internal sealed class DataRefreshTestEnvironment : IAsyncDisposable
 
     public TestDatabases Databases => databases;
     public TimeoutSettings Timeouts => settings.Timeouts;
-    public int DonorCount => settings.Seed.DonorCount;
+    public int DonorCount { get; private set; }
 
     /// <summary>
     /// The keys in Redis once the test data is seeded, before any host starts: the import of the frequency set already
@@ -123,6 +126,20 @@ internal sealed class DataRefreshTestEnvironment : IAsyncDisposable
         await host.DisposeAsync();
     }
 
+    /// <summary>Requests a full data refresh over HTTP, as support would.</summary>
+    /// <returns>The id of the record of the refresh.</returns>
+    public static async Task<int> RequestDataRefresh(DataRefreshFunctionsHost host)
+    {
+        var response = await host.Adapter.InvokeHttp(
+            "SubmitDataRefreshRequestManual",
+            JsonConvert.SerializeObject(new DataRefreshRequest { ForceDataRefresh = true }));
+
+        response.StatusCode.Should().Be(200, response.Body);
+        var submitted = JsonConvert.DeserializeObject<DataRefreshResponse>(response.Body);
+        submitted.WasRefreshRun.Should().BeTrue();
+        return submitted.DataRefreshRecordId!.Value;
+    }
+
     public async Task<DataRefreshRecord> ReadRecord(int recordId)
     {
         await using var context = new PersistentContextFactory().Create(databases.Persistent);
@@ -173,6 +190,19 @@ internal sealed class DataRefreshTestEnvironment : IAsyncDisposable
         var connection = database == TransientDatabase.DatabaseA ? databases.TransientA : databases.TransientB;
         await using var context = new TransientContextFactory().Create(connection);
         return await read(context);
+    }
+
+    public async Task<StoreDonor> ReadStoreDonor(string externalDonorCode)
+    {
+        await using var context = new StoreContextFactory().Create(databases.Donor);
+        return await context.Donors.SingleAsync(donor => donor.ExternalDonorCode == externalDonorCode);
+    }
+
+    /// <summary>Adds <see cref="TestData.ExampleDonors"/> to the donor store.</summary>
+    public async Task SeedExampleDonors()
+    {
+        await TestData.SeedExampleDonors(databases.Donor);
+        DonorCount += TestData.ExampleDonors.Count;
     }
 
     /// <summary>The alerts the apps have sent so far, from the test's subscription of the alerts topic.</summary>
@@ -293,7 +323,8 @@ internal sealed class DataRefreshTestEnvironment : IAsyncDisposable
         await serviceBus.Create();
         await FlushRedis();
 
-        await TestData.SeedDonors(databases.Donor, settings.Seed.DonorCount);
+        DonorCount = settings.Seed.DonorCount;
+        await TestData.SeedDonors(databases.Donor, DonorCount);
         await TestData.SeedFrequencySet(DataRefreshSettings(), TelemetryPath("seed"));
         RedisKeysAfterSeed = await CountRedisKeys();
     }
