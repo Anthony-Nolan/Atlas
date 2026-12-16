@@ -17,7 +17,13 @@ internal static class LeftoverData
     /// <returns>The number of rows, and so of tables.</returns>
     public static async Task<int> Seed(SearchAlgorithmContext context)
     {
-        context.AddRange(
+        context.AddRange(Rows());
+        return await context.SaveChangesAsync();
+    }
+
+    /// <summary>One row for each table. LeftoverDataTests fails when a table of the database is missing here.</summary>
+    public static IReadOnlyList<object> Rows() =>
+        [
             new Donor { DonorId = LeftoverId, ExternalDonorCode = LeftoverName, A_1 = "", A_2 = "", B_1 = "", B_2 = "", DRB1_1 = "", DRB1_2 = "" },
             new DonorManagementLog { DonorId = LeftoverId },
             new MatchingHlaAtA { DonorId = LeftoverId },
@@ -40,10 +46,8 @@ internal static class LeftoverData
             },
             new DonorGenotypePrecomputationBatch { RunId = LeftoverId, Status = DonorGenotypePrecomputationBatchStatus.ResultsReceived },
             new DonorGenotypePrecomputationGroup { Id = LeftoverId, RunId = LeftoverId, AllowedLociKey = AllowedLociKey.ABDrb1 },
-            new DonorGenotypePrecomputationGroupDonor { GroupId = LeftoverId, DonorId = LeftoverId });
-
-        return await context.SaveChangesAsync();
-    }
+            new DonorGenotypePrecomputationGroupDonor { GroupId = LeftoverId, DonorId = LeftoverId },
+        ];
 
     /// <summary>The tables that still have their row.</summary>
     public static async Task<IReadOnlyList<string>> TablesWithLeftovers(SearchAlgorithmContext context)

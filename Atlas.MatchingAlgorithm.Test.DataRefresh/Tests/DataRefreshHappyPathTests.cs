@@ -7,6 +7,8 @@ using Atlas.MatchingAlgorithm.Test.DataRefresh.Hosting;
 using Atlas.MatchingAlgorithm.Test.DataRefresh.Infrastructure;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using NUnit.Framework;
 
@@ -28,9 +30,6 @@ namespace Atlas.MatchingAlgorithm.Test.DataRefresh.Tests;
 [TestinyCase(99, coverage: 90)]
 internal class DataRefreshHappyPathTests
 {
-    /// <summary>DataRefresh:LeaseDurationMinutes of the app's local.settings.template.json.</summary>
-    private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(30);
-
     /// <summary>With no earlier refresh, database A is the active one, so the refresh fills database B.</summary>
     private const TransientDatabase ActiveDatabase = TransientDatabase.DatabaseA;
     private const TransientDatabase DormantDatabase = TransientDatabase.DatabaseB;
@@ -74,7 +73,7 @@ internal class DataRefreshHappyPathTests
             record => record.DataDeletionCompleted != null,
             environment.Timeouts.RefreshCompleted,
             "the data of the dormant database is deleted");
-        AssertRefreshIsRunning(startedRecord);
+        AssertRefreshIsRunning(startedRecord, LeaseDuration(dataRefresh));
         startedRecord.Database.Should().Be(DormantDatabase.ToString());
         (await environment.ReadTransient(DormantDatabase, LeftoverData.TablesWithLeftovers)).Should().BeEmpty();
 
@@ -86,6 +85,39 @@ internal class DataRefreshHappyPathTests
         // The app releases the lease after it has sent the completion message.
         var record = await environment.WaitForRecord(
             dataRefresh, recordId, record => record.LeaseOwner == null, environment.Timeouts.RefreshCompleted, "the lease is released");
+        AssertRefreshIsCompleted(record, startedRecord);
+        await AssertPrecomputationIsCompleted(recordId);
+
+        foreach (var example in TestData.ExampleDonors)
+        {
+            await AssertDonorIsImported(example.Donor.ExternalDonorCode);
+            await AssertGenotypeSetsAreStored(example);
+        }
+
+        await AssertDebugEndpointAgreesWithStoredSets(dataRefresh);
+        await AssertHlaTablesHaveRows();
+        (await environment.ReadTransient(ActiveDatabase, LeftoverData.TablesWithLeftovers)).Should().BeEquivalentTo(
+            activeTablesWithLeftovers, "searches use the active database during the refresh, so the refresh may not touch it");
+
+        await AssertSupportIsNotifiedOfSuccess(recordId);
+        await AssertRedisIsUsedOnlyWhenOn(distributedCache);
+    }
+
+    /// <returns>The tables that got a row.</returns>
+    private async Task<IReadOnlyList<string>> SeedLeftovers(TransientDatabase database)
+    {
+        var seededTables = await environment.ReadTransient(database, LeftoverData.Seed);
+        var tablesWithLeftovers = await environment.ReadTransient(database, LeftoverData.TablesWithLeftovers);
+        tablesWithLeftovers.Should().HaveCount(seededTables);
+        return tablesWithLeftovers;
+    }
+
+    private static TimeSpan LeaseDuration(DataRefreshFunctionsHost dataRefresh) =>
+        TimeSpan.FromMinutes(dataRefresh.Services.GetRequiredService<IConfiguration>().GetValue<int>("DataRefresh:LeaseDurationMinutes"));
+
+    /// <summary>The refresh ended in its first attempt, every stage in its order, and the values of its start are kept.</summary>
+    private static void AssertRefreshIsCompleted(DataRefreshRecord record, DataRefreshRecord startedRecord)
+    {
         record.LeaseExpiresUtc.Should().BeNull();
         record.Database.Should().Be(startedRecord.Database);
         record.RefreshRequestedUtc.Should().Be(startedRecord.RefreshRequestedUtc);
@@ -104,7 +136,11 @@ internal class DataRefreshHappyPathTests
         }.Should().AllSatisfy(completed => completed.Should().NotBeNull()).And.BeInAscendingOrder();
         record.AwaitingManualDecisionSinceUtc.Should().BeNull();
         record.PendingManualDecision.Should().BeNull();
+    }
 
+    /// <summary>The worker computed every batch, and every donor with an ambiguous typing has genotype sets.</summary>
+    private async Task AssertPrecomputationIsCompleted(int recordId)
+    {
         var precomputation = await environment.ReadTransient(DormantDatabase, async context => new
         {
             Donors = await context.Donors.CountAsync(),
@@ -120,20 +156,14 @@ internal class DataRefreshHappyPathTests
             .And.AllBeEquivalentTo(DonorGenotypePrecomputationBatchStatus.ResultsReceived);
         precomputation.DonorsWithGenotypeSets.Should().Be(
             environment.DonorCount - TestData.ExampleDonors.Count(example => example.StoredCombinations.Count == 0));
+    }
 
-        foreach (var example in TestData.ExampleDonors)
-        {
-            await AssertDonorIsImported(example.Donor.ExternalDonorCode);
-            await AssertGenotypeSetsAreStored(example);
-        }
-
-        await AssertDebugEndpointAgreesWithStoredSets(dataRefresh);
-        await AssertHlaTablesHaveRows();
-        (await environment.ReadTransient(ActiveDatabase, LeftoverData.TablesWithLeftovers)).Should().BeEquivalentTo(
-            activeTablesWithLeftovers, "searches use the active database during the refresh, so the refresh may not touch it");
-
-        // Support gets these on the notifications topic, and nothing on the alerts topic: no stage and no batch failed.
-        // The app sends them before the completion message.
+    /// <summary>
+    /// Support gets these on the notifications topic, and nothing on the alerts topic: no stage and no batch failed. The app
+    /// sends them before the completion message.
+    /// </summary>
+    private async Task AssertSupportIsNotifiedOfSuccess(int recordId)
+    {
         var notifications = await environment.ReceiveNotifications();
         notifications.Select(notification => notification.Summary).Should().Contain(
         [
@@ -143,9 +173,14 @@ internal class DataRefreshHappyPathTests
         ]);
         var alerts = await environment.ReceiveAlerts();
         alerts.Select(alert => $"{alert.Priority}: {alert.Summary}").Should().BeEmpty();
+    }
 
-        // The import of the frequency set caches the active sets before the apps start, so only the keys beyond those show
-        // that the apps used Redis.
+    /// <summary>
+    /// The import of the frequency set caches the active sets before the apps start, so only the keys beyond those show that
+    /// the apps used Redis.
+    /// </summary>
+    private async Task AssertRedisIsUsedOnlyWhenOn(bool distributedCache)
+    {
         var redisKeys = await environment.CountRedisKeys();
         if (distributedCache)
         {
@@ -159,16 +194,7 @@ internal class DataRefreshHappyPathTests
         }
     }
 
-    /// <returns>The tables that got a row.</returns>
-    private async Task<IReadOnlyList<string>> SeedLeftovers(TransientDatabase database)
-    {
-        var seededTables = await environment.ReadTransient(database, LeftoverData.Seed);
-        var tablesWithLeftovers = await environment.ReadTransient(database, LeftoverData.TablesWithLeftovers);
-        tablesWithLeftovers.Should().HaveCount(seededTables);
-        return tablesWithLeftovers;
-    }
-
-    private static void AssertRefreshIsRunning(DataRefreshRecord record)
+    private static void AssertRefreshIsRunning(DataRefreshRecord record, TimeSpan leaseDuration)
     {
         record.RefreshAttemptedCount.Should().Be(1);
         record.RefreshRequestedUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(5));
@@ -177,7 +203,7 @@ internal class DataRefreshHappyPathTests
         record.HlaMetadataDictionarySnapshotUtc.Should().BeAfter(record.RefreshRequestedUtc);
         record.MetadataDictionaryRefreshCompleted.Should().BeOnOrAfter(record.HlaMetadataDictionarySnapshotUtc!.Value);
         record.LeaseOwner.Should().NotBeNull();
-        record.LeaseExpiresUtc.Should().BeCloseTo(DateTime.UtcNow + LeaseDuration, TimeSpan.FromMinutes(2));
+        record.LeaseExpiresUtc.Should().BeCloseTo(DateTime.UtcNow + leaseDuration, TimeSpan.FromMinutes(2));
 
         new[]
         {

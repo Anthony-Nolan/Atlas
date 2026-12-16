@@ -15,6 +15,7 @@ it tests, with `run-in-containers.sh`. The Atlas build runs the other tests of t
 | `DataRefreshHappyPathTests` (with Redis, without Redis) | TC-99, Happy path | A manual refresh empties the dormant database, leaves the active one as it is, and runs every stage, and its record has the right values during the refresh and after it. The worker computes every batch, and the example donors have their donor, log, HLA and genotype set rows, which agree with the debug endpoint `ComputeGenotypeSets`. Support gets the notifications and no alert, the completion message says the refresh succeeded, and the apps write to Redis only when the cache is on (keys beyond those that the import of the frequency set writes). |
 | `FailedPrecomputationBatchesTests`, unreachable database | TC-101, Failed Precomputation Batches Below Threshold | The worker starts with the connection string of a server that does not exist, so its batches fail, get one retry and fail for good. After the first of them the worker is fixed (its host restarts) and computes the rest, retries included. The run is `CompletedWithFailures`, the refresh succeeds, and support gets one medium-priority summary alert, whose text is checked in full. |
 | `FailedPrecomputationBatchesTests`, below threshold | - (a variant of TC-101: see below) | The worker starts broken (its frequency-set lookup times out) and fails exactly 2 batches, for good; the worker is fixed and computes the rest. The failed donors are below the threshold (0.75), which all of them failing would be above. |
+| `LeftoverDataTests` | - | Unit test of the test data: the happy path test puts old rows into every table of the transient database, except those that a refresh keeps. It needs no containers. |
 | `FunctionCatalogTests` | - | Unit tests of the hosting: every function of the Data Refresh app is one the test host can run. They need no containers, and the Atlas build runs them with the unit tests. |
 
 Each test takes 2 to 5 minutes, mostly the migrations of the five databases and the refresh's own polling.
@@ -33,13 +34,8 @@ The two tests of `FailedPrecomputationBatchesTests` break the worker in differen
 `[TestinyCase(101)]` on a test or a fixture links it to the manual case TC-101. `run-in-containers.sh` writes the NUnit XML results
 to `<results folder>/nunit/Atlas.MatchingAlgorithm.Test.DataRefresh.xml`, with the case as the property `TestinyCase`. The
 "Testiny results" stage of the E2E pipeline reads the links from such files (see "Testiny" in the README of `Atlas.Auto.Tests`).
-It finds this file only once the stage "In-process Data Refresh" publishes the `nunit` folder as an artifact
-`test-results-<name>-<attempt>`. Until then the links have no effect.
-
-When the tests leave out only minor steps of the case, give the coverage in percent: `[TestinyCase(99, coverage: 90)]`. Above 85
-the pipeline writes the result of the tests to the case. At 85 or below it only adds a comment.
-This needs the threshold in `pipeline/Publish-TestinyResults.ps1` of `Atlas.Auto.Tests`. Without it, any coverage below 100 only adds
-a comment.
+When the tests leave out steps of the case, give the coverage in percent: `[TestinyCase(99, coverage: 90)]`. That README says what
+the stage writes for it.
 
 TC-101 is linked in full. TC-99 is linked at 90: `DataRefreshHappyPathTests` leaves out the tables of the HLA Metadata Dictionary
 in storage (steps 6 and 7), the replicas of the worker's container app (step 12), the import of a donor from a file, and
