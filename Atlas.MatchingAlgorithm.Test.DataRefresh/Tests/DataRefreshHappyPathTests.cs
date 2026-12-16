@@ -1,6 +1,9 @@
-using Atlas.MatchingAlgorithm.Client.Models.DataRefresh;
+using Atlas.MatchingAlgorithm.Data.Context;
 using Atlas.MatchingAlgorithm.Data.Models.Entities;
 using Atlas.MatchingAlgorithm.Data.Persistent.Models;
+using Atlas.MatchingAlgorithm.Functions.DataRefresh.Functions.Debug;
+using Atlas.MatchingAlgorithm.Functions.DataRefresh.Models.Debug.Precompute;
+using Atlas.MatchingAlgorithm.Test.DataRefresh.Hosting;
 using Atlas.MatchingAlgorithm.Test.DataRefresh.Infrastructure;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -13,12 +16,21 @@ namespace Atlas.MatchingAlgorithm.Test.DataRefresh.Tests;
 /// One full data refresh with the donor genotype precomputation, as the manual case "Atlas - Data Refresh - Happy path"
 /// (Testiny TC-99) runs it on DEV, on a few donors: the refresh is requested over HTTP, runs every stage, and the
 /// precompute worker computes every batch. Run with Redis and without it, as an app runs when the cache is down.
+/// <para>
+/// Not covered from the case: the tables of the HLA Metadata Dictionary in storage (the dictionary is file-backed here),
+/// the replicas of the worker's container app, the import of a donor from a file, and the last safely processed donor of the
+/// record (the app writes it only from the third batch of 2000 donors).
+/// </para>
 /// </summary>
 [TestFixture]
 [NonParallelizable]
 [Category(TestSettings.InProcessCategory)]
+[TestinyCase(99, coverage: 90)]
 internal class DataRefreshHappyPathTests
 {
+    /// <summary>DataRefresh:LeaseDurationMinutes of the app's local.settings.template.json.</summary>
+    private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(30);
+
     private DataRefreshTestEnvironment environment;
 
     [SetUp]
@@ -44,44 +56,57 @@ internal class DataRefreshHappyPathTests
     public async Task DataRefresh_WithPrecomputation_CompletesSuccessfully(bool distributedCache)
     {
         environment = await DataRefreshTestEnvironment.Create(distributedCache);
+        await environment.SeedExampleDonors();
+        await SeedLeftovers(TransientDatabase.DatabaseA);
+        await SeedLeftovers(TransientDatabase.DatabaseB);
         var dataRefresh = await environment.StartDataRefresh(environment.DataRefreshSettings());
+
+        var recordId = await DataRefreshTestEnvironment.RequestDataRefresh(dataRefresh);
+
+        // The worker is not started yet, so the refresh cannot get past the precomputation while the test looks at its start.
+        var startedRecord = await environment.WaitForRecord(
+            dataRefresh,
+            recordId,
+            record => record.DataDeletionCompleted != null,
+            environment.Timeouts.RefreshCompleted,
+            "the data of the dormant database is deleted");
+        AssertRefreshIsRunning(startedRecord);
+        var database = Enum.Parse<TransientDatabase>(startedRecord.Database);
+        (await environment.ReadTransient(database, LeftoverData.TablesWithLeftovers)).Should().BeEmpty();
+
         environment.StartPrecomputeWorker(environment.PrecomputeWorkerSettings());
-
-        var response = await dataRefresh.Adapter.InvokeHttp(
-            "SubmitDataRefreshRequestManual",
-            JsonConvert.SerializeObject(new DataRefreshRequest { ForceDataRefresh = true }));
-
-        response.StatusCode.Should().Be(200, response.Body);
-        var submitted = JsonConvert.DeserializeObject<DataRefreshResponse>(response.Body);
-        submitted.WasRefreshRun.Should().BeTrue();
-        var recordId = submitted.DataRefreshRecordId!.Value;
 
         var completed = await environment.WaitForCompletion(dataRefresh, recordId);
         completed.WasSuccessful.Should().BeTrue();
 
-        var record = await environment.ReadRecord(recordId);
-        record.RefreshEndUtc.Should().NotBeNull();
+        // The app releases the lease after it has sent the completion message.
+        var record = await environment.WaitForRecord(
+            dataRefresh, recordId, record => record.LeaseOwner == null, environment.Timeouts.RefreshCompleted, "the lease is released");
+        record.LeaseExpiresUtc.Should().BeNull();
+        record.Database.Should().Be(startedRecord.Database);
+        record.RefreshRequestedUtc.Should().Be(startedRecord.RefreshRequestedUtc);
+        record.RefreshLastContinuedUtc.Should().Be(startedRecord.RefreshLastContinuedUtc);
+        record.HlaMetadataDictionarySnapshotUtc.Should().Be(startedRecord.HlaMetadataDictionarySnapshotUtc);
         record.WasSuccessful.Should().BeTrue();
         record.RefreshAttemptedCount.Should().Be(1);
         record.HlaNomenclatureVersion.Should().Be(TestData.HlaNomenclatureVersion);
+        record.SupportComments.Should().BeNull();
         new[]
         {
             record.MetadataDictionaryRefreshCompleted, record.IndexDeletionCompleted, record.DataDeletionCompleted,
             record.DatabaseScalingSetupCompleted, record.DonorImportCompleted, record.DonorHlaProcessingCompleted,
             record.IndexRecreationCompleted, record.DonorGenotypePrecomputationCompleted, record.DatabaseScalingTearDownCompleted,
-            record.QueuedDonorUpdatesCompleted,
+            record.QueuedDonorUpdatesCompleted, record.RefreshEndUtc,
         }.Should().AllSatisfy(completed => completed.Should().NotBeNull()).And.BeInAscendingOrder();
         record.AwaitingManualDecisionSinceUtc.Should().BeNull();
         record.PendingManualDecision.Should().BeNull();
 
-        var database = Enum.Parse<TransientDatabase>(record.Database);
         var precomputation = await environment.ReadTransient(database, async context => new
         {
             Donors = await context.Donors.CountAsync(),
             Run = await context.DonorGenotypePrecomputationRuns.SingleAsync(run => run.DataRefreshRecordId == recordId),
             BatchStatuses = await context.DonorGenotypePrecomputationBatches.Select(batch => batch.Status).ToListAsync(),
             DonorsWithGenotypeSets = await context.DonorSubjectGenotypeSets.Select(link => link.DonorId).Distinct().CountAsync(),
-            UnrepresentedValues = await context.SubjectGenotypeSetValues.CountAsync(value => value.IsUnrepresented),
         });
 
         precomputation.Donors.Should().Be(environment.DonorCount);
@@ -89,8 +114,17 @@ internal class DataRefreshHappyPathTests
         precomputation.Run.TotalDonorCount.Should().Be(environment.DonorCount);
         precomputation.BatchStatuses.Should().HaveCount(precomputation.Run.TotalBatchCount!.Value)
             .And.AllBeEquivalentTo(DonorGenotypePrecomputationBatchStatus.ResultsReceived);
-        precomputation.DonorsWithGenotypeSets.Should().Be(environment.DonorCount);
-        precomputation.UnrepresentedValues.Should().Be(0, "the frequency set holds the haplotypes of every donor");
+        precomputation.DonorsWithGenotypeSets.Should().Be(
+            environment.DonorCount - TestData.ExampleDonors.Count(example => example.StoredCombinations.Count == 0));
+
+        foreach (var example in TestData.ExampleDonors)
+        {
+            await AssertDonorIsImported(database, example.Donor.ExternalDonorCode);
+            await AssertGenotypeSetsAreStored(database, example);
+        }
+
+        await AssertDebugEndpointAgreesWithStoredSets(dataRefresh);
+        await AssertHlaTablesHaveRows(database);
 
         // Support gets these on the notifications topic, and nothing on the alerts topic: no stage and no batch failed.
         // The app sends them before the completion message.
@@ -117,5 +151,119 @@ internal class DataRefreshHappyPathTests
             environment.RedisKeysAfterSeed.Should().Be(0, "the import may not use Redis when the cache is turned off");
             redisKeys.Should().Be(0, "no app may use Redis when the cache is turned off");
         }
+    }
+
+    private async Task SeedLeftovers(TransientDatabase database)
+    {
+        var seededTables = await environment.ReadTransient(database, LeftoverData.Seed);
+        (await environment.ReadTransient(database, LeftoverData.TablesWithLeftovers)).Should().HaveCount(seededTables);
+    }
+
+    private static void AssertRefreshIsRunning(DataRefreshRecord record)
+    {
+        record.RefreshAttemptedCount.Should().Be(1);
+        record.RefreshRequestedUtc.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(5));
+        record.RefreshLastContinuedUtc.Should().BeAfter(record.RefreshRequestedUtc);
+        record.HlaNomenclatureVersion.Should().Be(TestData.HlaNomenclatureVersion);
+        record.HlaMetadataDictionarySnapshotUtc.Should().BeAfter(record.RefreshRequestedUtc);
+        record.MetadataDictionaryRefreshCompleted.Should().BeOnOrAfter(record.HlaMetadataDictionarySnapshotUtc!.Value);
+        record.LeaseOwner.Should().NotBeNull();
+        record.LeaseExpiresUtc.Should().BeCloseTo(DateTime.UtcNow + LeaseDuration, TimeSpan.FromMinutes(2));
+
+        new[]
+        {
+            record.DonorGenotypePrecomputationCompleted, record.DatabaseScalingTearDownCompleted, record.QueuedDonorUpdatesCompleted,
+            record.RefreshEndUtc, record.AwaitingManualDecisionSinceUtc,
+        }.Should().AllSatisfy(time => time.Should().BeNull());
+        record.WasSuccessful.Should().BeNull();
+        record.PendingManualDecision.Should().BeNull();
+        record.SupportComments.Should().BeNull();
+    }
+
+    /// <summary>The donor has its row, its log row and the HLA of the donor store in the matching tables.</summary>
+    private async Task AssertDonorIsImported(TransientDatabase database, string externalDonorCode)
+    {
+        var storeDonor = await environment.ReadStoreDonor(externalDonorCode);
+        var imported = await environment.ReadTransient(database, async context =>
+        {
+            var donor = await context.Donors.SingleAsync(donor => donor.ExternalDonorCode == externalDonorCode);
+            return new
+            {
+                Log = await context.DonorManagementLogs.SingleAsync(log => log.DonorId == donor.DonorId),
+                A = await ReadHlaNames(context, context.MatchingHlaAtA, donor.DonorId),
+                B = await ReadHlaNames(context, context.MatchingHlaAtB, donor.DonorId),
+                C = await ReadHlaNames(context, context.MatchingHlaAtC, donor.DonorId),
+                Dqb1 = await ReadHlaNames(context, context.MatchingHlaAtDqb1, donor.DonorId),
+                Drb1 = await ReadHlaNames(context, context.MatchingHlaAtDrb1, donor.DonorId),
+            };
+        });
+
+        imported.Log.SequenceNumberOfLastUpdate.Should().Be(-1, "the donor comes from the import, not from an update");
+        imported.Log.LastUpdateDateTime.Should().Be(storeDonor.LastUpdated);
+        imported.A.Should().Equal(storeDonor.A_1, storeDonor.A_2);
+        imported.B.Should().Equal(storeDonor.B_1, storeDonor.B_2);
+        imported.C.Should().Equal(storeDonor.C_1, storeDonor.C_2);
+        imported.Dqb1.Should().Equal(storeDonor.DQB1_1, storeDonor.DQB1_2);
+        imported.Drb1.Should().Equal(storeDonor.DRB1_1, storeDonor.DRB1_2);
+    }
+
+    private static Task<List<string>> ReadHlaNames(SearchAlgorithmContext context, IQueryable<MatchingHla> matchingHla, int donorId) =>
+        matchingHla
+            .Where(hla => hla.DonorId == donorId)
+            .OrderBy(hla => hla.TypePosition)
+            .Join(context.HlaNames, hla => hla.HlaNameId, name => name.Id, (_, name) => name.Name)
+            .ToListAsync();
+
+    private async Task AssertGenotypeSetsAreStored(TransientDatabase database, ExampleDonor example)
+    {
+        var storedSets = await environment.ReadTransient(database, context => (
+            from donor in context.Donors
+            join link in context.DonorSubjectGenotypeSets on donor.DonorId equals link.DonorId
+            join value in context.SubjectGenotypeSetValues on link.SubjectGenotypeSetValueId equals value.Id
+            where donor.ExternalDonorCode == example.Donor.ExternalDonorCode
+            select new { link.AllowedLociKey, value.IsUnrepresented }).ToListAsync());
+
+        storedSets.Should().BeEquivalentTo(
+            example.StoredCombinations.Select(combination => new { AllowedLociKey = combination, example.IsUnrepresented }),
+            example.Donor.ExternalDonorCode);
+    }
+
+    /// <summary>The debug endpoint computes the sets again: those that it finds ambiguous are those that are stored.</summary>
+    private static async Task AssertDebugEndpointAgreesWithStoredSets(DataRefreshFunctionsHost dataRefresh)
+    {
+        var request = new ComputeGenotypeSetsRequest
+        {
+            ExternalDonorCodes = TestData.ExampleDonors.Select(example => example.Donor.ExternalDonorCode).ToList(),
+        };
+        var response = await dataRefresh.Adapter.InvokeHttp(
+            nameof(PrecomputeDebugFunctions.ComputeGenotypeSets), JsonConvert.SerializeObject(request));
+        response.StatusCode.Should().Be(200, response.Body);
+
+        var subjects = JsonConvert.DeserializeObject<ComputeGenotypeSetsResponse>(response.Body).Subjects;
+        subjects.Should().HaveCount(TestData.ExampleDonors.Count);
+        foreach (var example in TestData.ExampleDonors)
+        {
+            var sets = subjects.Single(subject => subject.ExternalDonorCode == example.Donor.ExternalDonorCode).GenotypeSets;
+            sets.Select(set => set.AllowedLociKey).Should().BeEquivalentTo(Enum.GetValues<AllowedLociKey>());
+
+            var ambiguousSets = sets.Where(set => set.IsUnambiguousAtSmallGGroup == false).ToList();
+            ambiguousSets.Select(set => set.AllowedLociKey).Should().BeEquivalentTo(example.StoredCombinations, example.Donor.ExternalDonorCode);
+            ambiguousSets.Should().AllSatisfy(set => set.IsUnrepresented.Should().Be(example.IsUnrepresented));
+        }
+    }
+
+    private async Task AssertHlaTablesHaveRows(TransientDatabase database)
+    {
+        var hasRows = await environment.ReadTransient(database, async context => new[]
+        {
+            await context.HlaNames.AnyAsync(),
+            await context.PGroupNames.AnyAsync(),
+            await context.HlaNamePGroupRelationsAtA.AnyAsync(),
+            await context.HlaNamePGroupRelationAtB.AnyAsync(),
+            await context.HlaNamePGroupRelationAtC.AnyAsync(),
+            await context.HlaNamePGroupRelationAtDqb1.AnyAsync(),
+            await context.HlaNamePGroupRelationAtDrb1.AnyAsync(),
+        });
+        hasRows.Should().AllBeEquivalentTo(true);
     }
 }

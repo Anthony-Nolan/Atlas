@@ -5,11 +5,15 @@
 # "Tests" artifact of the Atlas build, so the E2E pipeline runs the tests and the containers of the build it tests.
 #
 # Usage: run-in-containers.sh <results folder> [dotnet test filter]
+# Writes the results to the folder twice: as TRX, and as NUnit XML (nunit/Atlas.MatchingAlgorithm.Test.DataRefresh.xml),
+# which holds the Testiny cases of the tests.
 # The containers have the versions of build-pipeline-run-tests.yml: keep them the same.
 set -euo pipefail
 
 resultsFolder="${1:?Give the folder for the test results}"
 mkdir -p "$resultsFolder"
+# NUnit takes a relative path from the folder of the tests, not from the current one.
+resultsFolder="$(cd "$resultsFolder" && pwd)"
 filter="${2:-}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -98,7 +102,8 @@ export InProcessTests__SqlServerConnection="Data Source=localhost,1433;User ID=s
 status=0
 dotnet test "$here/Atlas.MatchingAlgorithm.Test.DataRefresh.dll" \
   --logger trx --logger "console;verbosity=normal" --results-directory "$resultsFolder" \
-  ${filter:+--filter "$filter"} || status=$?
+  ${filter:+--filter "$filter"} \
+  -- NUnit.TestOutputXml="$resultsFolder/nunit" || status=$?
 
 kill "$sampler" 2> /dev/null || true
 sampler=""

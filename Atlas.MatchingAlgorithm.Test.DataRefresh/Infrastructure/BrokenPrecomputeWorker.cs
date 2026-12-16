@@ -12,7 +12,7 @@ using HfSetHaplotypeNames = Atlas.Common.Public.Models.GeneticData.PhenotypeInfo
 namespace Atlas.MatchingAlgorithm.Test.DataRefresh.Infrastructure;
 
 /// <summary>
-/// The services of a precompute worker that is broken as in the manual case TC-101, and fails a known number of batches.
+/// The services of a precompute worker that is broken, and fails a known number of batches.
 /// <list type="bullet">
 /// <item>It cannot read the frequency sets: each lookup times out, as when the match prediction database does not
 /// answer. So each batch it takes fails, through the worker's own handling of a temporary error.</item>
