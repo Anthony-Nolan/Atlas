@@ -44,10 +44,12 @@ variable "elastic_app_service_plan" {
   })
 }
 
+// The host storage account (AzureWebJobsStorage) of the apps that do not have their own. The apps reach it with
+// function_apps_identity, whose roles on it are granted in the root module's storage.tf. The id is for their content shares.
 variable "shared_function_storage" {
   type = object({
-    primary_access_key = string
-    name               = string
+    id   = string
+    name = string
   })
 }
 

@@ -155,6 +155,10 @@ Publisher**: the function apps through the `APPLICATIONINSIGHTS_AUTHENTICATION_S
 workers through `ApplicationInsights:ManagedIdentityClientId`. Local authentication is off on `<ENVIRONMENT>-ATLAS`, so
 it accepts only this Entra ID telemetry, and rejects telemetry sent with only its connection string. To turn local
 authentication back on in an environment, set `TF_VAR_APPLICATION_INSIGHTS_LOCAL_AUTHENTICATION_ENABLED` to `true`.
+The function apps reach their host storage account (`AzureWebJobsStorage`) with the same identity, which has the Storage
+Blob, Queue and Table data roles on it. Only their content share (`WEBSITE_CONTENTAZUREFILECONNECTIONSTRING`) still uses
+an account key, because Azure Files cannot be reached with an identity; the key is held in the vault (see the table
+below).
 
 The vault uses Azure RBAC rather than access policies, which means nobody - including the principal that created the
 vault - has data-plane access unless it has been granted. Terraform grants itself **Key Vault Secrets Officer** so that
@@ -169,6 +173,9 @@ Split of responsibility:
 | `servicebus-read-only-connection-string` | Terraform |
 | `servicebus-write-only-connection-string` | Terraform |
 | `servicebus-manage-connection-string` | Terraform |
+| `function-storage-connection-string` | Terraform - the content share of the function apps on `<environment>atlasfuncstorage` |
+| `durable-function-storage-connection-string` | Terraform - the content share of the Atlas functions app |
+| `matching-function-storage-connection-string` | Terraform (matching algorithm module) - the content share of the matching algorithm functions app |
 | `azure-client-secret` | **Seeded by hand** - read by the apps |
 | `automapper-license-key` | **Seeded by hand** - read by the apps |
 | `database-server-admin-login-password` | **Seeded by hand** - read by the release, see [Release variable group](#release-variable-group) |

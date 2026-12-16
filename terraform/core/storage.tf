@@ -47,3 +47,31 @@ resource "azurerm_storage_container" "search_results_blob_container" {
   storage_account_id    = azurerm_storage_account.azure_storage.id
   container_access_type = "private"
 }
+// The roles the Functions host needs on its host storage account (AzureWebJobsStorage) when it connects with an identity,
+// including Durable Functions' task hub on atlas_durable_function_storage.
+// https://learn.microsoft.com/azure/azure-functions/functions-reference#connecting-to-host-storage-with-an-identity
+// No time_sleep: nothing in the apply uses these roles. A host that restarts before its role takes effect fails its
+// storage calls until it does, then recovers, and the release's code deployment restarts every app again anyway.
+locals {
+  function_host_storage_roles = toset([
+    "Storage Blob Data Owner",
+    "Storage Queue Data Contributor",
+    "Storage Table Data Contributor",
+  ])
+}
+
+resource "azurerm_role_assignment" "function_apps_identity_function_storage" {
+  for_each = local.function_host_storage_roles
+
+  scope                = azurerm_storage_account.function_storage.id
+  role_definition_name = each.key
+  principal_id         = azurerm_user_assigned_identity.function_apps_identity.principal_id
+}
+
+resource "azurerm_role_assignment" "function_apps_identity_durable_function_storage" {
+  for_each = local.function_host_storage_roles
+
+  scope                = azurerm_storage_account.atlas_durable_function_storage.id
+  role_definition_name = each.key
+  principal_id         = azurerm_user_assigned_identity.function_apps_identity.principal_id
+}
