@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Atlas.Client.Models.SupportMessages;
 using Atlas.MatchingAlgorithm.Data.Context;
 using Atlas.MatchingAlgorithm.Data.Models.Entities;
@@ -140,13 +139,18 @@ internal class FailedPrecomputationBatchesTests
         });
         computedBatches.Should().Contain(batch => batch.RetryCount == maxBatchRetries, "the fixed worker computes the retries");
 
+        // The typings of these donors are ambiguous for every combination of loci, so a donor with no failure has a set for each.
+        var combinationCount = Enum.GetValues<AllowedLociKey>().Length;
         var storedRows = await environment.ReadTransient(database, async context => new
         {
             Values = await context.SubjectGenotypeSetValues.CountAsync(),
             Links = await context.DonorSubjectGenotypeSets.CountAsync(),
+            FailedDonors = await context.Donors.CountAsync(donor =>
+                context.DonorSubjectGenotypeSets.Count(link => link.DonorId == donor.DonorId) < combinationCount),
         });
         storedRows.Values.Should().BeGreaterThan(0);
         storedRows.Links.Should().BeGreaterThan(0);
+        storedRows.FailedDonors.Should().BeGreaterThan(0);
 
         var notifications = await environment.ReceiveNotifications();
         notifications.Select(notification => notification.Summary).Should().Contain(
@@ -159,17 +163,14 @@ internal class FailedPrecomputationBatchesTests
         // One alert: none for each batch, and none about a pause
         var alert = (await environment.ReceiveAlerts()).Should().ContainSingle().Subject;
         alert.Priority.Should().Be(Priority.Medium);
-        var summary = Regex.Match(
-            alert.Summary, $@"^Data refresh donor genotype precomputation failed for (?<donors>\d+) donor\(s\) \(#{recordId}\)$");
-        summary.Success.Should().BeTrue(alert.Summary);
-        var failedDonorCount = int.Parse(summary.Groups["donors"].Value);
-        failedDonorCount.Should().BeInRange(1, failedBatches.Sum(batch => batch.DonorAssignmentCount));
+        alert.Summary.Should().Be(
+            $"Data refresh donor genotype precomputation failed for {storedRows.FailedDonors} donor(s) (#{recordId})");
 
         // The message of each batch has its group number, so each batch has its own line
         var failures = failedBatches.OrderBy(batch => batch.Id).Select(batch => $"- Batch {batch.Id}: {batch.FailureMessage}");
         var expectedDescription = $"""
             The donor genotype precomputation run {run.Id} (data refresh record {recordId}) has finished with failures.
-            {failedDonorCount} of {run.TotalDonorCount} donors ({(double)failedDonorCount / run.TotalDonorCount:P3}) have no stored genotype set for at least one combination of loci. This is at or below the threshold of {maxFailedDonorFraction:P3}.
+            {storedRows.FailedDonors} of {run.TotalDonorCount} donors ({(double)storedRows.FailedDonors / run.TotalDonorCount:P3}) have no stored genotype set for at least one combination of loci. This is at or below the threshold of {maxFailedDonorFraction:P3}.
             Permanently failed batches: {failedBatches.Count}. Failed groups in the other batches: 0.
             The data refresh continued.
 

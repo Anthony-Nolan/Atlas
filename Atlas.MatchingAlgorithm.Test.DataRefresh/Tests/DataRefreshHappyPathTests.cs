@@ -31,6 +31,10 @@ internal class DataRefreshHappyPathTests
     /// <summary>DataRefresh:LeaseDurationMinutes of the app's local.settings.template.json.</summary>
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(30);
 
+    /// <summary>With no earlier refresh, database A is the active one, so the refresh fills database B.</summary>
+    private const TransientDatabase ActiveDatabase = TransientDatabase.DatabaseA;
+    private const TransientDatabase DormantDatabase = TransientDatabase.DatabaseB;
+
     private DataRefreshTestEnvironment environment;
 
     [SetUp]
@@ -57,8 +61,8 @@ internal class DataRefreshHappyPathTests
     {
         environment = await DataRefreshTestEnvironment.Create(distributedCache);
         await environment.SeedExampleDonors();
-        await SeedLeftovers(TransientDatabase.DatabaseA);
-        await SeedLeftovers(TransientDatabase.DatabaseB);
+        await SeedLeftovers(DormantDatabase);
+        var activeTablesWithLeftovers = await SeedLeftovers(ActiveDatabase);
         var dataRefresh = await environment.StartDataRefresh(environment.DataRefreshSettings());
 
         var recordId = await DataRefreshTestEnvironment.RequestDataRefresh(dataRefresh);
@@ -71,8 +75,8 @@ internal class DataRefreshHappyPathTests
             environment.Timeouts.RefreshCompleted,
             "the data of the dormant database is deleted");
         AssertRefreshIsRunning(startedRecord);
-        var database = Enum.Parse<TransientDatabase>(startedRecord.Database);
-        (await environment.ReadTransient(database, LeftoverData.TablesWithLeftovers)).Should().BeEmpty();
+        startedRecord.Database.Should().Be(DormantDatabase.ToString());
+        (await environment.ReadTransient(DormantDatabase, LeftoverData.TablesWithLeftovers)).Should().BeEmpty();
 
         environment.StartPrecomputeWorker(environment.PrecomputeWorkerSettings());
 
@@ -101,7 +105,7 @@ internal class DataRefreshHappyPathTests
         record.AwaitingManualDecisionSinceUtc.Should().BeNull();
         record.PendingManualDecision.Should().BeNull();
 
-        var precomputation = await environment.ReadTransient(database, async context => new
+        var precomputation = await environment.ReadTransient(DormantDatabase, async context => new
         {
             Donors = await context.Donors.CountAsync(),
             Run = await context.DonorGenotypePrecomputationRuns.SingleAsync(run => run.DataRefreshRecordId == recordId),
@@ -119,12 +123,14 @@ internal class DataRefreshHappyPathTests
 
         foreach (var example in TestData.ExampleDonors)
         {
-            await AssertDonorIsImported(database, example.Donor.ExternalDonorCode);
-            await AssertGenotypeSetsAreStored(database, example);
+            await AssertDonorIsImported(example.Donor.ExternalDonorCode);
+            await AssertGenotypeSetsAreStored(example);
         }
 
         await AssertDebugEndpointAgreesWithStoredSets(dataRefresh);
-        await AssertHlaTablesHaveRows(database);
+        await AssertHlaTablesHaveRows();
+        (await environment.ReadTransient(ActiveDatabase, LeftoverData.TablesWithLeftovers)).Should().BeEquivalentTo(
+            activeTablesWithLeftovers, "searches use the active database during the refresh, so the refresh may not touch it");
 
         // Support gets these on the notifications topic, and nothing on the alerts topic: no stage and no batch failed.
         // The app sends them before the completion message.
@@ -153,10 +159,13 @@ internal class DataRefreshHappyPathTests
         }
     }
 
-    private async Task SeedLeftovers(TransientDatabase database)
+    /// <returns>The tables that got a row.</returns>
+    private async Task<IReadOnlyList<string>> SeedLeftovers(TransientDatabase database)
     {
         var seededTables = await environment.ReadTransient(database, LeftoverData.Seed);
-        (await environment.ReadTransient(database, LeftoverData.TablesWithLeftovers)).Should().HaveCount(seededTables);
+        var tablesWithLeftovers = await environment.ReadTransient(database, LeftoverData.TablesWithLeftovers);
+        tablesWithLeftovers.Should().HaveCount(seededTables);
+        return tablesWithLeftovers;
     }
 
     private static void AssertRefreshIsRunning(DataRefreshRecord record)
@@ -181,10 +190,10 @@ internal class DataRefreshHappyPathTests
     }
 
     /// <summary>The donor has its row, its log row and the HLA of the donor store in the matching tables.</summary>
-    private async Task AssertDonorIsImported(TransientDatabase database, string externalDonorCode)
+    private async Task AssertDonorIsImported(string externalDonorCode)
     {
         var storeDonor = await environment.ReadStoreDonor(externalDonorCode);
-        var imported = await environment.ReadTransient(database, async context =>
+        var imported = await environment.ReadTransient(DormantDatabase, async context =>
         {
             var donor = await context.Donors.SingleAsync(donor => donor.ExternalDonorCode == externalDonorCode);
             return new
@@ -214,9 +223,9 @@ internal class DataRefreshHappyPathTests
             .Join(context.HlaNames, hla => hla.HlaNameId, name => name.Id, (_, name) => name.Name)
             .ToListAsync();
 
-    private async Task AssertGenotypeSetsAreStored(TransientDatabase database, ExampleDonor example)
+    private async Task AssertGenotypeSetsAreStored(ExampleDonor example)
     {
-        var storedSets = await environment.ReadTransient(database, context => (
+        var storedSets = await environment.ReadTransient(DormantDatabase, context => (
             from donor in context.Donors
             join link in context.DonorSubjectGenotypeSets on donor.DonorId equals link.DonorId
             join value in context.SubjectGenotypeSetValues on link.SubjectGenotypeSetValueId equals value.Id
@@ -252,9 +261,9 @@ internal class DataRefreshHappyPathTests
         }
     }
 
-    private async Task AssertHlaTablesHaveRows(TransientDatabase database)
+    private async Task AssertHlaTablesHaveRows()
     {
-        var hasRows = await environment.ReadTransient(database, async context => new[]
+        var hasRows = await environment.ReadTransient(DormantDatabase, async context => new[]
         {
             await context.HlaNames.AnyAsync(),
             await context.PGroupNames.AnyAsync(),
