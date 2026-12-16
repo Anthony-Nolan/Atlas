@@ -63,7 +63,9 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
         {
             services.AddScoped(sp => new ContextFactory().Create(fetchPersistentSqlConnectionString(sp)));
             services.AddScoped<IDataRefreshHistoryRepository, DataRefreshHistoryRepository>();
-            services.AddScoped<IScoringWeightingRepository, ScoringWeightingRepository>();
+            services.AddScoped<IScoringWeightingReader, ScoringWeightingReader>();
+            // Singleton: it reads the weightings once per process, through IScoringWeightingReader in its own scope.
+            services.AddSingleton<IScoringWeightingRepository, ScoringWeightingRepository>();
         }
 
         private static void RegisterServices(

@@ -1,48 +1,55 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Threading;
 using Atlas.Client.Models.Common.Results;
 using Atlas.Client.Models.Search.Results.Matching.PerLocus;
-using Atlas.MatchingAlgorithm.Data.Persistent.Context;
-using Atlas.MatchingAlgorithm.Data.Persistent.Models.ScoringWeightings;
+using Microsoft.Extensions.DependencyInjection;
 
-namespace Atlas.MatchingAlgorithm.Data.Persistent.Repositories
+namespace Atlas.MatchingAlgorithm.Data.Persistent.Repositories;
+
+public interface IScoringWeightingRepository
 {
-    public interface IScoringWeightingRepository
+    int GetGradeWeighting(MatchGrade matchGrade);
+    int GetConfidenceWeighting(MatchConfidence matchConfidence);
+}
+
+/// <summary>
+/// Reads the grade and confidence weightings from SQL once per process, and keeps them.
+/// The weightings only change through migrations, so a restart picks up any change.
+/// Register it as a singleton.
+/// </summary>
+public class ScoringWeightingRepository : IScoringWeightingRepository
+{
+    // PublicationOnly does not cache an exception, so a failed read (e.g. a transient SQL error) is tried again on the next call.
+    // Two threads may both read on the first call. That is fine: the read is small and both get the same values.
+    private readonly Lazy<ScoringWeightingValues> weightings;
+
+    // SearchAlgorithmPersistentContext is scoped, so a singleton cannot take it, or the reader, in its constructor.
+    public ScoringWeightingRepository(IServiceScopeFactory scopeFactory)
     {
-        int GetGradeWeighting(MatchGrade matchGrade);
-        int GetConfidenceWeighting(MatchConfidence matchConfidence);
+        weightings = new Lazy<ScoringWeightingValues>(() => ReadWeightings(scopeFactory), LazyThreadSafetyMode.PublicationOnly);
     }
-    
-    public class ScoringWeightingRepository : IScoringWeightingRepository
+
+    public int GetGradeWeighting(MatchGrade matchGrade)
     {
-        private readonly IEnumerable<GradeWeighting> gradeWeightings;
-        private readonly IEnumerable<ConfidenceWeighting> confidenceWeightings;
+        if (!weightings.Value.GradeWeights.TryGetValue(matchGrade.ToString(), out var weight))
+        {
+            throw new Exception($"Weighting for grade {matchGrade} not found in database");
+        }
+        return weight;
+    }
 
-        public ScoringWeightingRepository(SearchAlgorithmPersistentContext context)
+    public int GetConfidenceWeighting(MatchConfidence matchConfidence)
+    {
+        if (!weightings.Value.ConfidenceWeights.TryGetValue(matchConfidence.ToString(), out var weight))
         {
-            gradeWeightings = context.Set<GradeWeighting>().ToList();
-            confidenceWeightings = context.Set<ConfidenceWeighting>().ToList();
+            throw new Exception($"Weighting for confidence {matchConfidence} not found in database");
         }
-        
-        public int GetGradeWeighting(MatchGrade matchGrade)
-        {
-            var weighting = gradeWeightings.SingleOrDefault(w => w.Name == matchGrade.ToString());
-            if (weighting == null)
-            {
-                throw new Exception($"Weighting for grade {matchGrade} not found in database");
-            }
-            return weighting.Weight;
-        }
+        return weight;
+    }
 
-        public int GetConfidenceWeighting(MatchConfidence matchConfidence)
-        {
-            var weighting = confidenceWeightings.SingleOrDefault(w => w.Name == matchConfidence.ToString());
-            if (weighting == null)
-            {
-                throw new Exception($"Weighting for confidence {matchConfidence} not found in database");
-            }
-            return weighting.Weight;
-        }
+    private static ScoringWeightingValues ReadWeightings(IServiceScopeFactory scopeFactory)
+    {
+        using var scope = scopeFactory.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<IScoringWeightingReader>().ReadWeightings();
     }
 }
