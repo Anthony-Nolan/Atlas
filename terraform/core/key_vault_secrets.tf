@@ -8,6 +8,11 @@ locals {
     "servicebus-read-only-connection-string"  = azurerm_servicebus_namespace_authorization_rule.read-only.primary_connection_string
     "servicebus-write-only-connection-string" = azurerm_servicebus_namespace_authorization_rule.write-only.primary_connection_string
     "servicebus-manage-connection-string"     = azurerm_servicebus_namespace_authorization_rule.manage.primary_connection_string
+
+    // The function apps' content shares (WEBSITE_CONTENTAZUREFILECONNECTIONSTRING): Azure Files cannot be reached with an
+    // identity, so these keep a key. AzureWebJobsStorage itself uses the apps' identity.
+    "function-storage-connection-string"         = azurerm_storage_account.function_storage.primary_connection_string
+    "durable-function-storage-connection-string" = azurerm_storage_account.atlas_durable_function_storage.primary_connection_string
   }
 }
 

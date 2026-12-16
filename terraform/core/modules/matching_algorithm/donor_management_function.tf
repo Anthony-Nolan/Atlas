@@ -3,6 +3,15 @@ locals {
     "ApplicationInsights:LogLevel"              = var.APPLICATION_INSIGHTS_LOG_LEVEL
     "APPLICATIONINSIGHTS_AUTHENTICATION_STRING" = var.application_insights.authentication_string
 
+    // Host storage with the apps' identity. The provider sets AzureWebJobsStorage__accountName.
+    "AzureWebJobsStorage__credential" = "managedidentity"
+    "AzureWebJobsStorage__clientId"   = var.function_apps_identity.client_id
+
+    // See the comment on the content shares in terraform/core/function.tf.
+    "WEBSITE_CONTENTAZUREFILECONNECTIONSTRING" = var.key_vault.secret_refs["function-storage-connection-string"]
+    "WEBSITE_CONTENTSHARE"                     = azurerm_storage_share.donor_management_function_content.name
+    "WEBSITE_SKIP_CONTENTSHARE_VALIDATION"     = "1"
+
     "AutoMapper:LicenseKey" = var.key_vault.secret_refs["automapper-license-key"]
 
     "AzureStorage:ConnectionString" = var.key_vault.secret_refs["azure-storage-connection-string"]
@@ -39,16 +48,24 @@ locals {
   donor_management_function_app_name = "${var.general.environment}-ATLAS-MATCHING-DONOR-MANAGEMENT-FUNCTION"
 }
 
+// See the comment on the content shares in terraform/core/function.tf.
+resource "azurerm_storage_share" "donor_management_function_content" {
+  name               = lower(local.donor_management_function_app_name)
+  storage_account_id = var.shared_function_storage.id
+  quota              = 102400
+}
+
 resource "azurerm_windows_function_app" "atlas_matching_algorithm_donor_management_function" {
-  name                        = local.donor_management_function_app_name
-  resource_group_name         = var.elastic_app_service_plan.resource_group_name
-  location                    = var.general.location
-  service_plan_id             = var.elastic_app_service_plan.id
-  client_certificate_mode     = "Required"
-  https_only                  = true
-  functions_extension_version = "~4"
-  storage_account_access_key  = var.shared_function_storage.primary_access_key
-  storage_account_name        = var.shared_function_storage.name
+  name                          = local.donor_management_function_app_name
+  resource_group_name           = var.elastic_app_service_plan.resource_group_name
+  location                      = var.general.location
+  service_plan_id               = var.elastic_app_service_plan.id
+  client_certificate_mode       = "Required"
+  https_only                    = true
+  functions_extension_version   = "~4"
+  storage_account_name          = var.shared_function_storage.name
+  storage_uses_managed_identity = true
+  builtin_logging_enabled       = false
 
   // Used to resolve the @Microsoft.KeyVault app settings and connection strings below. The role assignment that lets
   // this identity read the vault lives in the root module, so it is ordered by the depends_on on the module block.
@@ -93,22 +110,22 @@ resource "azurerm_windows_function_app" "atlas_matching_algorithm_donor_manageme
   connection_string {
     name  = "SqlA"
     type  = "SQLAzure"
-    value = local.sql_kv_ref["matching-transient-a-sql-connection-string"]
+    value = local.kv_ref["matching-transient-a-sql-connection-string"]
   }
   connection_string {
     name  = "SqlB"
     type  = "SQLAzure"
-    value = local.sql_kv_ref["matching-transient-b-sql-connection-string"]
+    value = local.kv_ref["matching-transient-b-sql-connection-string"]
   }
   connection_string {
     name  = "PersistentSql"
     type  = "SQLAzure"
-    value = local.sql_kv_ref["matching-persistent-sql-connection-string"]
+    value = local.kv_ref["matching-persistent-sql-connection-string"]
   }
   connection_string {
     name  = "DonorSql"
     type  = "SQLAzure"
-    value = local.sql_kv_ref["matching-donor-sql-connection-string"]
+    value = local.kv_ref["matching-donor-sql-connection-string"]
   }
   connection_string {
     name  = "MatchPredictionSql"
@@ -120,6 +137,8 @@ resource "azurerm_windows_function_app" "atlas_matching_algorithm_donor_manageme
     ignore_changes = [
       site_config[0].cors,
       tags["hidden-link: /app-insights-resource-id"],
+      // See the comment on the content shares in terraform/core/function.tf.
+      app_settings["WEBSITE_CONTENTSHARE"],
     ]
   }
 }
