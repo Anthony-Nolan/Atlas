@@ -38,7 +38,21 @@ All the above projects are versioned in-step with the public API.
 * **Hotfixes (`hotfix/x.y.z`):** no workflow sets the version. The first fix PR into a new hotfix branch sets the patch version by hand, in `version.json` and in every `<VersionPrefix>`, and adds a changelog entry under that version.
 * **Feature and fix PRs:** do not change the version. Add changelog entries under the current version of the target branch.
 
-When a hotfix or rc branch is merged down into a later branch (see [Cascade Merge Release Branches](.github/workflows/cascade_merge_release_branches.yml)), the version lines conflict. Keep the version of the target branch.
+When a hotfix or rc branch is merged down into a later branch (see [Cascade Merge Release Branches](.github/workflows/cascade_merge_release_branches.yml)), the version lines usually conflict. Keep the version of the target branch. The merge does not always conflict: if only the source branch changed its version since the two branches last met, git takes that version into the target branch with no conflict. Then the target branch needs a PR that sets its version back (this happened in ATL-667). The check below finds it.
+
+### Checking the version of a release branch
+
+The Atlas Build pipeline ([build-pipeline.yml](build-pipeline.yml), job `Check Release Branch Version`) checks that the version of a release branch matches its name. On `rc/x.y.z` and `hotfix/x.y.z`, `version.json` and every `<VersionPrefix>` must be `x.y.z`. If not, the build fails, with an error for each wrong file.
+
+* A pull request build checks the merge result against the name of the target branch. So a PR into `rc/x.y.z` or `hotfix/x.y.z` that brings another version cannot be merged. This happens most often when the PR branch was cut from `master`, not from the target branch.
+* A build of the branch itself (after a push or a cascade merge) checks the branch.
+* Builds of `master` and of feature branches do not check the version.
+
+The check matters because the release pipeline names the `released/` tags after this version, and the tag `released/wmda/x.y.z` deletes the branches `rc/x.y.z` and `hotfix/x.y.z`. A wrong version gives the wrong tag, and can delete the wrong branch.
+
+A new hotfix branch has the version of the release that it was cut from, until its first fix PR sets the patch version. So the build of the new branch fails until then. This is expected. The first fix PR passes, because it sets the version.
+
+To run the check locally, from the root of the repository: `bash build/check_release_branch_version.sh rc/x.y.z`.
 
 ## Releases
 
