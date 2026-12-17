@@ -5,6 +5,7 @@ using Atlas.Common.Caching;
 using Atlas.Common.Notifications;
 using Atlas.Common.ServiceBus;
 using Atlas.Common.ServiceBus.DependencyInjection;
+using Atlas.Common.ServiceBus.Monitoring;
 using Atlas.Functions.ApplicationInsights;
 using Atlas.Functions.Config;
 using Atlas.Functions.Services;
@@ -111,11 +112,20 @@ namespace Atlas.Functions
             services.TryAddEnumerable(ServiceDescriptor.Singleton<ITelemetryInitializer, AtlasDataStateTelemetryInitializer>());
         }
 
-        // Its own connection string, with the Manage right, so the other Service Bus clients of this app keep read-write.
+        // The counts come through Azure Resource Manager, as the app's managed identity. The peek needs only the Listen
+        // right, so this app does not need the Manage right.
         private static void RegisterServiceBusMonitoring(IServiceCollection services)
         {
-            services.RegisterServiceBusSubscriptionReader(
-                sp => sp.GetRequiredService<IOptions<ServiceBusMonitoringSettings>>().Value.ConnectionString);
+            services.RegisterServiceBusSubscriptionReader(sp =>
+            {
+                var settings = sp.GetRequiredService<IOptions<ServiceBusMonitoringSettings>>().Value;
+                return new ServiceBusSubscriptionReaderSettings
+                {
+                    NamespaceResourceId = settings.NamespaceResourceId,
+                    ManagedIdentityClientId = settings.ManagedIdentityClientId,
+                    PeekConnectionString = settings.PeekConnectionString,
+                };
+            });
             services.TryAddSingleton(TimeProvider.System);
             services.AddSingleton<IServiceBusSubscriptionMetrics, ServiceBusSubscriptionMetrics>();
             services.AddScoped<IServiceBusSubscriptionProbe, ServiceBusSubscriptionProbe>();

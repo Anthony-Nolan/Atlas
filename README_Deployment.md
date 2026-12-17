@@ -155,6 +155,8 @@ Publisher**: the function apps through the `APPLICATIONINSIGHTS_AUTHENTICATION_S
 workers through `ApplicationInsights:ManagedIdentityClientId`. Local authentication is off on `<ENVIRONMENT>-ATLAS`, so
 it accepts only this Entra ID telemetry, and rejects telemetry sent with only its connection string. To turn local
 authentication back on in an environment, set `TF_VAR_APPLICATION_INSIGHTS_LOCAL_AUTHENTICATION_ENABLED` to `true`.
+The same identity has **Reader** on the Service Bus namespace, so that the Atlas functions app can read the message
+counts of the subscriptions through Azure Resource Manager.
 The function apps reach their host storage account (`AzureWebJobsStorage`) with the same identity, which has the Storage
 Blob, Queue and Table data roles on it. Only their content share (`WEBSITE_CONTENTAZUREFILECONNECTIONSTRING`) still uses
 an account key, because Azure Files cannot be reached with an identity; the key is held in the vault (see the table

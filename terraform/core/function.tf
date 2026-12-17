@@ -159,10 +159,13 @@ resource "azurerm_windows_function_app" "atlas_function" {
     "SearchTrackingServiceBus:SendRetryCount"           = var.SERVICE_BUS_SEND_RETRY_COUNT
     "SearchTrackingServiceBus:SendRetryCooldownSeconds" = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
 
-    // Reading the message counts of a subscription needs the Manage right (ATL-618).
-    "ServiceBusMonitoring:ConnectionString"     = local.kv_ref["servicebus-manage-connection-string"]
-    "ServiceBusMonitoring:CronSchedule"         = var.SERVICE_BUS_MONITORING_CRON_SCHEDULE
-    "ServiceBusMonitoring:IgnoredSubscriptions" = var.SERVICE_BUS_MONITORING_IGNORED_SUBSCRIPTIONS
+    // The app reads the message counts through Azure Resource Manager as this identity, which has the Reader role on
+    // the namespace. The peek needs only the Listen right.
+    "ServiceBusMonitoring:CronSchedule"            = var.SERVICE_BUS_MONITORING_CRON_SCHEDULE
+    "ServiceBusMonitoring:IgnoredSubscriptions"    = var.SERVICE_BUS_MONITORING_IGNORED_SUBSCRIPTIONS
+    "ServiceBusMonitoring:ManagedIdentityClientId" = azurerm_user_assigned_identity.function_apps_identity.client_id
+    "ServiceBusMonitoring:NamespaceResourceId"     = azurerm_servicebus_namespace.general.id
+    "ServiceBusMonitoring:PeekConnectionString"    = local.kv_ref["servicebus-read-write-connection-string"]
 
     "WEBSITE_RUN_FROM_PACKAGE" = var.WEBSITE_RUN_FROM_PACKAGE
   }

@@ -36,9 +36,14 @@ The timer only reads counts and peeks: it never receives, locks or removes a mes
 
 The `support` subscriptions of the `notifications` and `alerts` topics are not ignored by default: on DEV, a client outside Atlas reads them. On an environment where nothing reads them, add `support` to `SERVICE_BUS_MONITORING_IGNORED_SUBSCRIPTIONS`.
 
-The timer reads the namespace with the `manage` connection string, because reading the counts of a subscription needs the Manage right. So the Atlas functions app holds the Manage right on the namespace, which can also create, change and delete topics and subscriptions. Before, its strongest right was read-write (Send and Listen).
+The timer reads the topics and the counts through Azure Resource Manager, as the identity `<ENV>-atlas-id-functions`. This identity has the Reader role on the namespace. The timer peeks with the read-write connection string (Listen). With these two accesses, the app does not need the Manage right. Each run makes one Azure Resource Manager read for the topic list, and one for each topic. Azure Resource Manager gives each identity a bucket of 250 reads that refills at 25 a second. The timer reads far less than this limit. The Azure SDK retries a throttled read (HTTP 429).
 
-The timer is disabled in `local.settings.template.json` (`AzureWebJobs.RecordServiceBusSubscriptionMetrics.Disabled`). To run it locally, set `ServiceBusMonitoring:ConnectionString` to a connection string with the Manage right, and set the flag to `false`.
+The timer is disabled in `local.settings.template.json` (`AzureWebJobs.RecordServiceBusSubscriptionMetrics.Disabled`). To run it locally:
+- Sign in to Azure with an account that has the Reader role on the namespace, for example with `az login`.
+- Leave `ServiceBusMonitoring:ManagedIdentityClientId` empty.
+- Set `ServiceBusMonitoring:NamespaceResourceId` to the resource id of the namespace.
+- Set `ServiceBusMonitoring:PeekConnectionString` to a connection string with the Listen right.
+- Set the flag to `false`.
 
 
 To see the subscriptions with waiting messages:
