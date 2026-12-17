@@ -3,7 +3,9 @@ using Atlas.Common.ApplicationInsights;
 using Atlas.DonorImport.ApplicationInsights;
 using Atlas.Functions.ApplicationInsights;
 using Atlas.MatchingAlgorithm.ApplicationInsights;
+using Atlas.MatchPrediction.ApplicationInsights;
 using Atlas.MatchPrediction.ExternalInterface.Settings;
+using Atlas.MultipleAlleleCodeDictionary.ApplicationInsights;
 using Atlas.SearchTracking.Common.ApplicationInsights;
 using AwesomeAssertions;
 using Microsoft.ApplicationInsights.Extensibility;
@@ -69,6 +71,14 @@ internal class FunctionAppDependencyInjectionTests
     /// <summary>The apps that send the Atlas data state event to Application Insights.</summary>
     private static IEnumerable<TestCaseData> DataStateApps() =>
         FunctionApps().Where(testCase => testCase.Arguments[0] is FunctionApp { Name: "Functions" });
+
+    /// <summary>The apps that send MAC import events to Application Insights.</summary>
+    private static IEnumerable<TestCaseData> MacImportApps() =>
+        FunctionApps().Where(testCase => testCase.Arguments[0] is FunctionApp { Name: "Functions" });
+
+    /// <summary>The apps that send haplotype frequency set import events to Application Insights.</summary>
+    private static IEnumerable<TestCaseData> HaplotypeFrequencySetImportApps() =>
+        FunctionApps().Where(testCase => testCase.Arguments[0] is FunctionApp { Name: "MatchPrediction" });
 
     [TestCaseSource(nameof(FunctionApps))]
     public void ServiceProvider_IsValid(FunctionApp app)
@@ -218,6 +228,32 @@ internal class FunctionAppDependencyInjectionTests
         var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
 
         initializers.Should().ContainSingle(initializer => initializer is AtlasDataStateTelemetryInitializer);
+    }
+
+    /// <summary>
+    /// Without the initializer, sampling can drop a MAC import event, and nothing else shows it.
+    /// </summary>
+    [TestCaseSource(nameof(MacImportApps))]
+    public void TelemetryConfiguration_OfMacImportApp_HasTheMacImportEventsInitializer(FunctionApp app)
+    {
+        using var host = BuildHost(app);
+
+        var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
+
+        initializers.Should().ContainSingle(initializer => initializer is MacImportEventsTelemetryInitializer);
+    }
+
+    /// <summary>
+    /// Without the initializer, sampling can drop a haplotype frequency set import event, and nothing else shows it.
+    /// </summary>
+    [TestCaseSource(nameof(HaplotypeFrequencySetImportApps))]
+    public void TelemetryConfiguration_OfMatchPredictionApp_HasTheHaplotypeFrequencySetImportEventsInitializer(FunctionApp app)
+    {
+        using var host = BuildHost(app);
+
+        var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
+
+        initializers.Should().ContainSingle(initializer => initializer is HaplotypeFrequencySetImportEventsTelemetryInitializer);
     }
 
     private static IHost BuildHost(FunctionApp app, Action<Dictionary<string, string?>>? changeSettings = null) =>

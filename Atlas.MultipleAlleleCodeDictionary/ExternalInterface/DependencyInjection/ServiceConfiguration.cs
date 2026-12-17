@@ -2,10 +2,12 @@
 using Atlas.Common.ApplicationInsights;
 using Atlas.Common.Caching;
 using Atlas.Common.Utils.Extensions;
+using Atlas.MultipleAlleleCodeDictionary.ApplicationInsights;
 using Atlas.MultipleAlleleCodeDictionary.AzureStorage.Repositories;
 using Atlas.MultipleAlleleCodeDictionary.Services;
 using Atlas.MultipleAlleleCodeDictionary.Services.MacImport;
 using Atlas.MultipleAlleleCodeDictionary.Settings;
+using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -95,6 +97,9 @@ namespace Atlas.MultipleAlleleCodeDictionary.ExternalInterface.DependencyInjecti
 
             services.RegisterMacFetcherServices();
             services.AddScoped<IMacImporter, MacImporter>();
+            services.AddScoped<IMacImportEvents, MacImportEvents>();
+            services.TryAddSingleton(TimeProvider.System);
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<ITelemetryInitializer, MacImportEventsTelemetryInitializer>());
         }
 
         private static void RegisterMacFetcherServices(this IServiceCollection services)

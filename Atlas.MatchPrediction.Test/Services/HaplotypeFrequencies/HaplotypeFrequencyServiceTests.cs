@@ -9,10 +9,12 @@ using Atlas.Common.ApplicationInsights;
 using Atlas.Common.Notifications;
 using Atlas.Common.Public.Models.GeneticData;
 using Atlas.Common.Public.Models.MatchPrediction;
+using Atlas.HlaMetadataDictionary.ExternalInterface.Exceptions;
 using Atlas.MatchPrediction.ApplicationInsights;
 using Atlas.MatchPrediction.Models;
 using Atlas.MatchPrediction.Services.HaplotypeFrequencies;
 using Atlas.MatchPrediction.Services.HaplotypeFrequencies.Import;
+using Atlas.MatchPrediction.Services.HaplotypeFrequencies.Import.Exceptions;
 using AutoFixture;
 using AwesomeAssertions;
 using Microsoft.Extensions.Time.Testing;
@@ -31,6 +33,7 @@ internal class HaplotypeFrequencyServiceTests
     private IMatchPredictionLogger<MatchProbabilityLoggingContext> logger;
     private IHaplotypeFrequencyCache haplotypeFrequencyCache;
     private FakeTimeProvider timeProvider;
+    private IHaplotypeFrequencySetImportEvents importEvents;
 
     private Fixture fixture;
 
@@ -45,14 +48,92 @@ internal class HaplotypeFrequencyServiceTests
         logger = Substitute.For<IMatchPredictionLogger<MatchProbabilityLoggingContext>>();
         haplotypeFrequencyCache = Substitute.For<IHaplotypeFrequencyCache>();
         timeProvider = new FakeTimeProvider();
+        importEvents = Substitute.For<IHaplotypeFrequencySetImportEvents>();
 
         sut = new HaplotypeFrequencyService(
             frequencySetImporter,
             notificationSender,
             logger,
             haplotypeFrequencyCache,
-            timeProvider
+            timeProvider,
+            importEvents
         );
+    }
+
+    private static IEnumerable<TestCaseData> KnownImportFailures()
+    {
+        return new (Func<string, Exception> CreateException, HaplotypeFrequencySetImportFailureType FailureType)[]
+        {
+            (_ => new EmptyHaplotypeFileException(), HaplotypeFrequencySetImportFailureType.EmptyFile),
+            (message => new MalformedHaplotypeFileException(message), HaplotypeFrequencySetImportFailureType.MalformedFile),
+            (message => new HaplotypeFormatException(new Exception(message)), HaplotypeFrequencySetImportFailureType.HaplotypeFormat),
+            (_ => new DuplicateHaplotypeImportException(), HaplotypeFrequencySetImportFailureType.DuplicateHaplotypes),
+            (
+                message => new HlaMetadataDictionaryException(locus: message, hlaName: message, message: message),
+                HaplotypeFrequencySetImportFailureType.HlaMetadataDictionary
+            ),
+        }.Select(failure => new TestCaseData(failure.CreateException, failure.FailureType).SetName($"{{m}}({failure.FailureType})"));
+    }
+
+    [TestCaseSource(nameof(KnownImportFailures))]
+    public async Task ImportFrequencySet_WhenTheImportThrowsAKnownException_SendsTheFailedEventOnce_AndTheMediumAlert(
+        Func<string, Exception> createException,
+        HaplotypeFrequencySetImportFailureType failureType)
+    {
+        frequencySetImporter.Import(null, null).ReturnsForAnyArgs(Task.FromException(createException(fixture.Create<string>())));
+        var file = NewFile();
+
+        await sut.ImportFrequencySet(file, fixture.Create<FrequencySetImportBehaviour>());
+
+        importEvents.Received(1).ImportFailed(file.FileName, file.UploadedDateTime, failureType);
+        importEvents.ReceivedWithAnyArgs(1).ImportFailed(default, default, default);
+        await notificationSender.Received(1).SendAlert(Arg.Any<string>(), Arg.Any<string>(), Priority.Medium, Arg.Any<string>());
+    }
+
+    [Test]
+    public async Task ImportFrequencySet_WhenImportThrowsUnexpectedException_SendsNoFailedEvent()
+    {
+        frequencySetImporter.Import(null, null).ReturnsForAnyArgs(Task.FromException(new InvalidOperationException(fixture.Create<string>())));
+
+        var import = () => sut.ImportFrequencySet(NewFile(), fixture.Create<FrequencySetImportBehaviour>());
+
+        await import.Should().ThrowAsync<InvalidOperationException>();
+        importEvents.DidNotReceiveWithAnyArgs().ImportFailed(default, default, default);
+        await notificationSender.Received(1).SendAlert(Arg.Any<string>(), Arg.Any<string>(), Priority.High, Arg.Any<string>());
+    }
+
+    [Test]
+    public async Task ImportFrequencySet_SuccessfulImport_SendsNoFailedEvent()
+    {
+        frequencySetImporter.Import(null, null).ReturnsForAnyArgs(Task.CompletedTask);
+        haplotypeFrequencyCache.RefreshActiveHaplotypeFrequencySets().Returns(true);
+
+        await CompleteWhileTimePasses(sut.ImportFrequencySet(NewFile(), fixture.Create<FrequencySetImportBehaviour>()));
+
+        importEvents.DidNotReceiveWithAnyArgs().ImportFailed(default, default, default);
+    }
+
+    [Test]
+    public async Task ImportFrequencySet_WhenTheDistributedCacheNeverStoresTheSets_SendsNoFailedEvent()
+    {
+        frequencySetImporter.Import(null, null).ReturnsForAnyArgs(Task.CompletedTask);
+        haplotypeFrequencyCache.RefreshActiveHaplotypeFrequencySets().Returns(false);
+
+        await CompleteWhileTimePasses(sut.ImportFrequencySet(NewFile(), fixture.Create<FrequencySetImportBehaviour>()));
+
+        importEvents.DidNotReceiveWithAnyArgs().ImportFailed(default, default, default);
+    }
+
+    [Test]
+    public async Task HandleDeadLetteredFile_SendsTheFailedEventWithError_AndNoAlert()
+    {
+        var fileName = fixture.Create<string>();
+        var uploadedDateTime = fixture.Create<DateTimeOffset>();
+
+        sut.HandleDeadLetteredFile(fileName, uploadedDateTime);
+
+        importEvents.Received(1).ImportFailed(fileName, uploadedDateTime, HaplotypeFrequencySetImportFailureType.Error);
+        await notificationSender.DidNotReceiveWithAnyArgs().SendAlert(default, default, default, default);
     }
 
     [Test]
