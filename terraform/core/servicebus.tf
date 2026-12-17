@@ -30,6 +30,15 @@ resource "azurerm_servicebus_namespace" "general" {
   sku                 = local.service-bus.default-sku
 }
 
+// Lets the functions app timer read the topics and the message counts of each subscription through Azure Resource
+// Manager, without the Manage right. Reader cannot list the keys of the namespace and cannot read messages. No
+// propagation wait, as for App Insights: until the role propagates, only the runs of the timer fail.
+resource "azurerm_role_assignment" "function_apps_identity_servicebus_reader" {
+  scope                = azurerm_servicebus_namespace.general.id
+  role_definition_name = "Reader"
+  principal_id         = azurerm_user_assigned_identity.function_apps_identity.principal_id
+}
+
 resource "azurerm_servicebus_namespace_authorization_rule" "manage" {
   name         = "manage"
   namespace_id = azurerm_servicebus_namespace.general.id

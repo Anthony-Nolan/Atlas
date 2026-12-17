@@ -318,6 +318,8 @@ internal class FunctionAppDependencyInjectionTests
                 "Endpoint=sb://test.servicebus.windows.net/;SharedAccessKeyName=test;SharedAccessKey=dGVzdA==",
             _ when key.Contains("AppConfiguration") => "Endpoint=https://test.azconfig.io;Id=test;Secret=dGVzdA==",
             _ when key.EndsWith("Url") => "https://localhost/",
+            _ when key.EndsWith("NamespaceResourceId") =>
+                "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.ServiceBus/namespaces/test",
             _ => "test",
         };
     }
