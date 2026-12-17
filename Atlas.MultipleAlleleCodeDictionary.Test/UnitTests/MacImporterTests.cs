@@ -1,7 +1,9 @@
 using System;
+using Atlas.Client.Models.SupportMessages;
 using Atlas.Common.ApplicationInsights;
 using Atlas.Common.Test.SharedTestHelpers;
 using Atlas.Common.Test.SharedTestHelpers.Builders;
+using Atlas.MultipleAlleleCodeDictionary.ApplicationInsights;
 using Atlas.MultipleAlleleCodeDictionary.AzureStorage.Repositories;
 using Atlas.MultipleAlleleCodeDictionary.ExternalInterface;
 using Atlas.MultipleAlleleCodeDictionary.ExternalInterface.Models;
@@ -17,6 +19,7 @@ using Atlas.Common.Notifications;
 using AutoFixture;
 using AwesomeAssertions;
 using Azure.Data.Tables;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute.ExceptionExtensions;
 
 namespace Atlas.MultipleAlleleCodeDictionary.Test.UnitTests
@@ -29,6 +32,8 @@ namespace Atlas.MultipleAlleleCodeDictionary.Test.UnitTests
         private IMacRepository mockRepository;
         private IAtlasLogger mockLogger;
         private INotificationSender mockNotificationSender;
+        private IMacImportEvents mockMacImportEvents;
+        private FakeTimeProvider timeProvider;
         private Fixture fixture;
 
         [SetUp]
@@ -41,7 +46,9 @@ namespace Atlas.MultipleAlleleCodeDictionary.Test.UnitTests
                 mockRepository = Substitute.For<IMacRepository>();
                 mockLogger = Substitute.For<IAtlasLogger>();
                 mockNotificationSender = Substitute.For<INotificationSender>();
-                macImporter = new MacImporter(mockRepository, mockFetcher, mockLogger, mockNotificationSender);
+                mockMacImportEvents = Substitute.For<IMacImportEvents>();
+                timeProvider = new FakeTimeProvider();
+                macImporter = new MacImporter(mockRepository, mockFetcher, mockLogger, mockNotificationSender, mockMacImportEvents, timeProvider);
             });
         }
 
@@ -151,6 +158,124 @@ namespace Atlas.MultipleAlleleCodeDictionary.Test.UnitTests
             await act.Should().NotThrowAsync();
             mockLogger.Received(1).SendException(exception);
             await mockNotificationSender.DidNotReceiveWithAnyArgs().SendAlert(default, default, default, default);
+            mockMacImportEvents.ReceivedWithAnyArgs(1).ImportSucceeded(default, default);
+            mockMacImportEvents.DidNotReceiveWithAnyArgs().ImportFailed(default, default, default);
+        }
+
+        [Test]
+        public async Task ImportMacs_WithNewMacs_SendsTheSucceededEventWithTheCountAndTheDuration()
+        {
+            var newMacs = MacBuilder.New.Build(3).ToList();
+            var duration = TimeSpan.FromMilliseconds(fixture.Create<int>());
+            mockFetcher.FetchAndLazilyParseMacsSince(default).ReturnsForAnyArgs(_ =>
+            {
+                timeProvider.Advance(duration);
+                return newMacs.ToAsyncEnumerable();
+            });
+
+            await macImporter.ImportLatestMacs();
+
+            mockMacImportEvents.Received(1).ImportSucceeded(newMacs.Count, duration);
+            mockMacImportEvents.DidNotReceiveWithAnyArgs().ImportFailed(default, default, default);
+        }
+
+        [Test]
+        public async Task ImportMacs_WithNoNewMacs_SendsTheSucceededEventWithACountOfZero()
+        {
+            mockFetcher.FetchAndLazilyParseMacsSince(default).ReturnsForAnyArgs(AsyncEnumerable.Empty<Mac>());
+
+            await macImporter.ImportLatestMacs();
+
+            mockMacImportEvents.Received(1).ImportSucceeded(0, Arg.Any<TimeSpan>());
+        }
+
+        [Test]
+        public async Task ImportMacs_WhenTheReadOfTheLastMacFails_SendsTheFailedEventWithStorage_TheAlertAndTheException_AndRethrows()
+        {
+            var exception = fixture.Create<Exception>();
+            var duration = TimeSpan.FromMilliseconds(fixture.Create<int>());
+            mockRepository.GetLastMacEntry().Returns(_ =>
+            {
+                timeProvider.Advance(duration);
+                return Task.FromException<string>(exception);
+            });
+
+            var act = () => macImporter.ImportLatestMacs();
+
+            (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(exception);
+            mockMacImportEvents.Received(1).ImportFailed(MacImportFailureType.Storage, exception, duration);
+            await mockNotificationSender.Received(1).SendAlert("MAC Import failed", Arg.Any<string>(), Priority.High, Arg.Any<string>());
+            mockLogger.Received(1).SendException(exception);
+            mockMacImportEvents.DidNotReceiveWithAnyArgs().ImportSucceeded(default, default);
+        }
+
+        [Test]
+        public async Task ImportMacs_WhenTheFetchOfTheMacFileFails_SendsTheFailedEventWithMacFile()
+        {
+            var exception = fixture.Create<Exception>();
+            mockFetcher.FetchAndLazilyParseMacsSince(default).ThrowsForAnyArgs(exception);
+
+            var act = () => macImporter.ImportLatestMacs();
+
+            await act.Should().ThrowAsync<Exception>();
+            mockMacImportEvents.Received(1).ImportFailed(MacImportFailureType.MacFile, exception, Arg.Any<TimeSpan>());
+        }
+
+        [Test]
+        public async Task ImportMacs_WhenTheInsertFailsWithAnExceptionThatIsNotABatchFailure_SendsTheFailedEventWithStorage()
+        {
+            var exception = fixture.Create<Exception>();
+            mockRepository.InsertMacs(default).ReturnsForAnyArgs(Task.FromException(exception));
+
+            var act = () => macImporter.ImportLatestMacs();
+
+            await act.Should().ThrowAsync<Exception>();
+            mockMacImportEvents.Received(1).ImportFailed(MacImportFailureType.Storage, exception, Arg.Any<TimeSpan>());
+            await mockRepository.DidNotReceive().GetLastMacEntry(true);
+        }
+
+        [Test]
+        public async Task ImportMacs_WhenTheMacsAreStoredAfterTheMetadataIsSyncedAgain_SendsTheSucceededEventWithTheCountOfTheSecondFetch()
+        {
+            var firstMacs = MacBuilder.New.Build(3).ToList();
+            var resyncedMacs = MacBuilder.New.Build(5).ToList();
+            mockFetcher.FetchAndLazilyParseMacsSince(default).ReturnsForAnyArgs(firstMacs.ToAsyncEnumerable(), resyncedMacs.ToAsyncEnumerable());
+            mockRepository.InsertMacs(default).ReturnsForAnyArgs(Task.FromException(NewBatchInsertException()), Task.CompletedTask);
+
+            await macImporter.ImportLatestMacs();
+
+            mockMacImportEvents.Received(1).ImportSucceeded(resyncedMacs.Count, Arg.Any<TimeSpan>());
+            mockMacImportEvents.DidNotReceiveWithAnyArgs().ImportFailed(default, default, default);
+        }
+
+        [Test]
+        public async Task ImportMacs_WhenTheInsertAfterTheMetadataIsSyncedAgainFails_SendsTheFailedEvent_TheAlertAndTheException_AndRethrows()
+        {
+            var exception = fixture.Create<Exception>();
+            mockRepository.InsertMacs(default).ReturnsForAnyArgs(Task.FromException(NewBatchInsertException()), Task.FromException(exception));
+
+            var act = () => macImporter.ImportLatestMacs();
+
+            (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(exception);
+            mockMacImportEvents.Received(1).ImportFailed(MacImportFailureType.Storage, exception, Arg.Any<TimeSpan>());
+            await mockNotificationSender.Received(1).SendAlert("MAC Import failed", Arg.Any<string>(), Priority.High, Arg.Any<string>());
+            mockLogger.Received(1).SendException(exception);
+            mockMacImportEvents.DidNotReceiveWithAnyArgs().ImportSucceeded(default, default);
+        }
+
+        [Test]
+        public async Task ImportMacs_WhenTheFetchAfterTheMetadataIsSyncedAgainFails_SendsTheFailedEventWithMacFile()
+        {
+            var exception = fixture.Create<Exception>();
+            mockFetcher.FetchAndLazilyParseMacsSince(default).ReturnsForAnyArgs(
+                _ => MacBuilder.New.Build(3).ToAsyncEnumerable(),
+                _ => throw exception);
+            mockRepository.InsertMacs(default).ReturnsForAnyArgs(Task.FromException(NewBatchInsertException()));
+
+            var act = () => macImporter.ImportLatestMacs();
+
+            await act.Should().ThrowAsync<Exception>();
+            mockMacImportEvents.Received(1).ImportFailed(MacImportFailureType.MacFile, exception, Arg.Any<TimeSpan>());
         }
 
         [Test]
@@ -163,5 +288,8 @@ namespace Atlas.MultipleAlleleCodeDictionary.Test.UnitTests
 
             result.Should().Be(lastSuccessfulImportTime);
         }
+
+        private static AzureTableBatchInsertException NewBatchInsertException() =>
+            new(Array.Empty<ITableEntity>(), new Exception());
     }
 }

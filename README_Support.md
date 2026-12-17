@@ -133,6 +133,59 @@ An import has completed, but its writes of the new list of active sets to the di
 Apps can use the replaced sets for up to 24 hours. When the cache is available again, call `POST /api/RefreshActiveHaplotypeFrequencySetCache` (see
 [Rolling back an upload](#rolling-back-an-upload)).
 
+### Application Insights events of an upload
+
+The match prediction functions app (`<ENV>-ATLAS-MATCH-PREDICTION-FUNCTION`) sends these custom events for the import of a haplotype frequency set file.
+
+| Event | When | Properties | Metrics |
+|---|---|---|---|
+| `Haplotype Frequency Set Import Succeeded` | The import stored and activated the new sets. | `FileName`, `TotalImportDurationInMs` (from the upload to the end of the import, as text), `UploadedDateTime`, `ImportedDateTime` | None |
+| `HF set import failed` | The import of the file failed. | `FileName`, `UploadedDateTime` (when the upload has a time), `FailureType` | None |
+
+The times have the format `MM/dd/yyyy HH:mm:ss UTC`, for example `12/11/2026 14:30:45 UTC`. With the file name, the upload time identifies one upload: a
+later upload can have the same file name.
+
+| `FailureType` | Cause |
+|---|---|
+| `EmptyFile` | `EmptyHaplotypeFileException`: the file has no contents or no haplotypes. |
+| `MalformedFile` | `MalformedHaplotypeFileException`: the file failed the validation of its contents, for example a frequency of 0. |
+| `HaplotypeFormat` | `HaplotypeFormatException`: the JSON of the file does not have the schema of a frequency set file. |
+| `DuplicateHaplotypes` | `DuplicateHaplotypeImportException`: the file has the same haplotype more than once. |
+| `HlaMetadataDictionary` | `HlaMetadataDictionaryException`: see [HLA Metadata Dictionary lookup errors](#hla-metadata-dictionary-lookup-errors). |
+| `Error` | Any other exception, or a delivery that stopped before or outside the import. The import message went to the dead-letter queue (see below). |
+
+When the import sends the failed event, and when not:
+
+- For the first five failure types, the import sends the event once. It also sends a Warn trace and a Medium alert, which have the message of the
+  exception. The message of the upload then completes, and Service Bus does not deliver it again.
+- For any other exception in the import, each failed delivery sends the exception, with the property `FileName`, to the `exceptions` table, and the High
+  alert "Haplotype Frequency Set Import Failure". It sends no event. A delivery can also stop before or outside the import, for example on the blob binding or
+  a function timeout. Such a delivery sends no alert, and no exception with the `FileName`. Service Bus then delivers the message again, up to 10 deliveries.
+  After the last delivery, the message goes to the dead-letter queue of the subscription `haplotype-frequency-import`. The function
+  `ImportHaplotypeFrequencySetDeadLetterQueueListener` reads it, sends one `HF set import failed` event with `FailureType` = `Error`, and completes it. So the
+  message leaves the dead-letter queue, and the dead-letter count of the subscription is normally 0. Messages that stay in the dead-letter queue show that
+  the listener does not run: look at its invocations and errors in Application Insights. To import the file again, upload it again. The `Error` event has no
+  exception type: see the `exceptions` rows with the same `FileName`. If there are none, look at the failed invocations of `ImportHaplotypeFrequencySet`.
+- The alert [the new active sets are not confirmed in the distributed cache](#alert-the-new-active-sets-are-not-confirmed-in-the-distributed-cache) sends no
+  failed event: the import completed, its sets are active, and it sent its success event.
+- The success event has the `Info` level. The failed event has the `Warn` level. Each event also has the property `LogLevel`. When
+  `ApplicationInsights:LogLevel` of the match prediction functions app is above `Info`, the app does not send the success event. Above `Warn`, it does not
+  send the failed event either.
+- Sampling does not drop the events. The events have no patient information, and never the message of an exception.
+
+The failed uploads:
+
+```kusto
+customEvents
+| where timestamp > ago(30d)
+| where name == "HF set import failed"
+| project timestamp,
+    FileName = tostring(customDimensions.FileName),
+    UploadedDateTime = tostring(customDimensions.UploadedDateTime),
+    FailureType = tostring(customDimensions.FailureType)
+| order by timestamp desc
+```
+
 
 ## Data Refresh 
 
@@ -1103,6 +1156,57 @@ If the error mentions "The specified entity already exists." - check the followi
 If the MAC import catastrophically fails between inserting new MACs and updating the "last seen" MAC (e.g. due to a platform failure), these can stray out of sync. 
 
 In this case, identify the *actual* last imported MAC manually, and update the "LastUpdated" row to be correct. From this point onwards the import job should work as expected. 
+
+A failure of the import after the re-sync of the metadata also sends the High alert "MAC Import failed" and the exception, as each other failure does. Before 4.2.0, it sent neither.
+
+### Application Insights event of the MAC import
+
+Each run of the MAC import (the timer `ImportMacs` or `ManuallyImportMacs` of the Atlas functions app, `<ENV>-ATLAS-FUNCTIONS`) sends the custom event
+`MAC import completed` at its end.
+
+| When | Properties | Metrics |
+|---|---|---|
+| The import stored the new MACs, also when there were no new MACs. | `Success` = `true` | `AddedMacCount`: the number of new MACs that the import gave to the insert, 0 when there were none. `DurationMs`: from the start of the import to its end. |
+| The import failed. | `Success` = `false`, `FailureType`, `ExceptionType`, and `InnerExceptionType` when the exception wraps another exception | `DurationMs`: from the start of the import to its failure. |
+
+| `FailureType` | The step that failed |
+|---|---|
+| `MacFile` | The download, the unzip or the parse of the NMDP MAC file (`MacDictionary:Download:MacSourceUrl`). For example, a download that fails after its retries gives `ExceptionType` `HttpRequestException`. |
+| `Storage` | A read or a write of the MAC table (`AtlasMultipleAlleleCodes`): the read of the last stored MAC, or the insert of the new MACs. |
+
+- `ExceptionType` has the name of the exception type, for example `HttpRequestException`. `InnerExceptionType` has the name of the type of the innermost exception, which is usually the cause. The event does not have the message or the stack trace: see the exception in the `exceptions` table, which has the same `operation_Id`.
+- After a re-sync of the metadata (see [MAC Import is failing](#mac-import-is-failing)), `AddedMacCount` is the number of MACs of the second fetch. It does not include the MACs that the failed first insert stored before its failed batch.
+- A failure to write the time of the successful import (the row `Metadata/LastSuccessfulImport`) does not fail the import. The event then has `Success` = `true`.
+- The event of a successful import has the `Info` level. The event of a failed import has the `Warn` level. Each event also has the property `LogLevel`. When `ApplicationInsights:LogLevel` of the Atlas functions app is above `Info`, the app does not send the event of a successful import. Above `Warn`, it does not send the event of a failed import either.
+- Sampling does not drop the event. The event has no patient information.
+- Application Insights keeps the events for a limited time. For the last successful import after that time, see `LastSuccessfulMacImportUtc` in [Atlas data state](#atlas-data-state).
+
+The last successful MAC import:
+
+```kusto
+customEvents
+| where name == "MAC import completed"
+| where tostring(customDimensions.Success) == "true"
+| top 1 by timestamp desc
+| project timestamp,
+    AddedMacCount = toint(customMeasurements.AddedMacCount),
+    DurationMs = todouble(customMeasurements.DurationMs)
+```
+
+The failed MAC imports:
+
+```kusto
+customEvents
+| where timestamp > ago(30d)
+| where name == "MAC import completed"
+| where tostring(customDimensions.Success) == "false"
+| project timestamp,
+    FailureType = tostring(customDimensions.FailureType),
+    ExceptionType = tostring(customDimensions.ExceptionType),
+    InnerExceptionType = tostring(customDimensions.InnerExceptionType),
+    DurationMs = todouble(customMeasurements.DurationMs)
+| order by timestamp desc
+```
 
 ## Donor Import
 

@@ -15,6 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Atlas.DependencyInjection.Test" />
     <InternalsVisibleTo Include="Atlas.MatchPrediction.Test.Verification" />
     <InternalsVisibleTo Include="Atlas.MultipleAlleleCodeDictionary.Test" />
     <InternalsVisibleTo Include="Atlas.MultipleAlleleCodeDictionary.Test.Integration" />

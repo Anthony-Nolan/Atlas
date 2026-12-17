@@ -16,6 +16,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="Atlas.DependencyInjection.Test" />
         <InternalsVisibleTo Include="Atlas.MatchPrediction.Test" />
         <InternalsVisibleTo Include="Atlas.MatchPrediction.Test.Integration" />
         <InternalsVisibleTo Include="Atlas.MatchingAlgorithm.Test.Integration" />
