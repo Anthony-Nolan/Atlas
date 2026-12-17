@@ -80,6 +80,12 @@ Feature flags permit greater control over the release of new features (see this 
 * BF: When a repeat search fails validation (for example, there is no record of the original search), its `MatchingAlgorithmCompleted` search tracking event is no longer retried until dead-lettered. The matching algorithm attempt is now tracked before the request is validated, so the attempt is stored with the validation error. The same order is used for original searches, and for unexpected errors during validation.
 * BF: Search tracking no longer stores every repeat search as "results sent" on 1 January 0001. `MatchingAlgorithm_ResultsSent` and `MatchingAlgorithm_ResultsSentTimeUtc` are now set only when a results notification (success or failure) is published, the same as for original searches.
 
+#### Distributed Cache
+* The code of the distributed cache (`IDistributedCacheProvider` in `Atlas.Common`) is in this version, but it is off: nothing uses it yet, and Terraform does not set its app settings `DistributedCache:ConnectionString` and `DistributedCache:ManagedIdentityClientId`, so it keeps nothing and no app connects to Redis. It was meant for 4.2.0, and came into this version with another change.
+
+#### Terraform
+* The `hashicorp/azurerm` provider is upgraded from 4.74.0 to 5.9.0 in `terraform/core` and `terraform/system-tests`. The minimum TLS version of the system-tests storage account and SQL server is now 1.2. It was meant for 4.2.0, and came into this version with another change.
+
 ### 4.0.1
 * BF: A data refresh to HLA nomenclature version 3660 no longer fails while it recreates the HLA Metadata Dictionary. Batch inserts into Azure Table Storage now also have a size limit, not only a limit of 50 rows. Before, a batch of large rows (such as the serology to alleles lookup) could exceed the 4 MiB limit of a table batch, and the storage service rejected it (`413 RequestBodyTooLarge`). This change also applies to the import of the Multiple Allele Code Dictionary, which uses the same batch insert.
 * BF: Faster matching searches. The two indexes on the `Donors` table of the matching algorithm databases that the donor join uses now have covering columns: `IX_Donors_DonorType_RegistryCode` includes `DonorId`, and `IX_DonorId` includes `DonorType` and `RegistryCode`. Before, SQL Server had to read the table for every candidate donor, and searches could time out. See [the data changelog](/Atlas.MatchingAlgorithm.Data/CHANGELOG_Data.md#401) for the migration.
