@@ -386,6 +386,17 @@ stages:
         inputs:
           PathtoPublish: '$(System.DefaultWorkingDirectory)/terraform/core'
           ArtifactName: 'terraform-atlas-core'
+  # On rc/x.y.z and hotfix/x.y.z, and on pull requests into them, version.json and every <VersionPrefix> must be x.y.z.
+  # Other branches pass without a check. See README_Contribution_Versioning.md#checking-the-version-of-a-release-branch.
+  - job: Release_Branch_Version
+    displayName: 'Check Release Branch Version'
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+      - checkout: self
+        fetchDepth: 1
+      - bash: bash build/check_release_branch_version.sh
+        displayName: 'Check that the version matches the release branch'
 
 - stage: Build_Tests
   displayName: 'Build Tests'
