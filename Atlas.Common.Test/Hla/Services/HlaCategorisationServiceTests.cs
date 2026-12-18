@@ -1,8 +1,11 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
 using Atlas.Common.GeneticData.Hla.Models;
 using Atlas.Common.GeneticData.Hla.Services;
 using Atlas.Common.Test.SharedTestHelpers;
 using Atlas.Common.Utils.Http;
+using AutoFixture;
+using AwesomeAssertions;
 using NUnit.Framework;
 
 namespace Atlas.Common.Test.Hla.Services
@@ -11,11 +14,13 @@ namespace Atlas.Common.Test.Hla.Services
     public class HlaCategorisationServiceTests
     {
         private IHlaCategorisationService hlaCategorisationService;
+        private Fixture fixture;
 
         [SetUp]
         public void SetUp()
         {
             hlaCategorisationService = new HlaCategorisationService();
+            fixture = new Fixture();
         }
 
         [TestCase("01:XX1")]
@@ -138,6 +143,91 @@ namespace Atlas.Common.Test.Hla.Services
             Assert.AreEqual(hlaCategorisationService.GetHlaTypingCategory(hlaName), HlaTypingCategory.NEW);
         }
 
+        [TestCase("{0}:{1}N")]
+        [TestCase("{0}:{1}:{2}N")]
+        [TestCase("{0}:{1}:{2}:{3}N")]
+        [TestCase("*{0}:{1}N")]
+        [TestCase("*{0}:{1}:{2}N")]
+        [TestCase("*{0}:{1}:{2}:{3}N")]
+        [TestCase(" {0}:{1}N")]
+        [TestCase("{0}:{1}N ")]
+        public void IsNullAllele_WhenNameIsNullAllele_ReturnsTrue(string namePattern)
+        {
+            var hlaName = NameFromPattern(namePattern);
+
+            var isNullAllele = hlaCategorisationService.IsNullAllele(hlaName);
+
+            isNullAllele.Should().BeTrue();
+        }
+
+        // Other expression suffixes
+        [TestCase("{0}:{1}L")]
+        [TestCase("{0}:{1}:{2}S")]
+        [TestCase("{0}:{1}:{2}:{3}Q")]
+        [TestCase("*{0}:{1}C")]
+        [TestCase("*{0}:{1}:{2}A")]
+        // Plain alleles
+        [TestCase("{0}:{1}")]
+        [TestCase("{0}:{1}:{2}")]
+        [TestCase("{0}:{1}:{2}:{3}")]
+        [TestCase("*{0}:{1}")]
+        // MACs
+        [TestCase("{0}:AB")]
+        [TestCase("{0}:AN")]
+        // XX code
+        [TestCase("{0}:XX")]
+        // G, P and g groups
+        [TestCase("{0}:{1}:{2}G")]
+        [TestCase("{0}:{1}P")]
+        [TestCase("{0}:{1}g")]
+        // Allele strings
+        [TestCase("{0}:{1}/{2}:{3}")]
+        [TestCase("{0}:{1}/{2}:{3}N")]
+        [TestCase("{0}:{1}/{2}")]
+        [TestCase("{0}:{1}/{2}N")]
+        [TestCase("{0}:{1}N/{2}")]
+        [TestCase("{0}:{1}N/{2}N")]
+        // Serology
+        [TestCase("{0}")]
+        // New allele
+        [TestCase("NEW")]
+        public void IsNullAllele_WhenNameIsValidButNotNullAllele_ReturnsFalse(string namePattern)
+        {
+            var hlaName = NameFromPattern(namePattern);
+
+            var isNullAllele = hlaCategorisationService.IsNullAllele(hlaName);
+
+            isNullAllele.Should().BeFalse();
+        }
+
+        [TestCase("{0}:{1}X")]
+        [TestCase("ABC:{0}")]
+        [TestCase("**{0}:{1}")]
+        [TestCase("")]
+        [TestCase("   ")]
+        public void IsNullAllele_WhenInvalidNameDoesNotEndWithN_ReturnsFalse(string namePattern)
+        {
+            var hlaName = NameFromPattern(namePattern);
+
+            var isNullAllele = hlaCategorisationService.IsNullAllele(hlaName);
+
+            isNullAllele.Should().BeFalse();
+        }
+
+        [TestCase("{0}:{1}:{2}:{3}:{4}N")]
+        [TestCase("{0}N")]
+        [TestCase("N")]
+        [TestCase("ABC:{0}N")]
+        [TestCase("**{0}:{1}N")]
+        public void IsNullAllele_WhenInvalidNameEndsWithN_ThrowsAtlasHttpException(string namePattern)
+        {
+            var hlaName = NameFromPattern(namePattern);
+
+            var act = () => hlaCategorisationService.IsNullAllele(hlaName);
+
+            act.Should().Throw<AtlasHttpException>();
+        }
+
         [Test, Repeat(100000), IgnoreExceptOnCiPerfTest("Ran in ~2.9s")]
         public void PerformanceTest()
         {
@@ -154,5 +244,11 @@ namespace Atlas.Common.Test.Hla.Services
                 hlaCategorisationService.GetHlaTypingCategory(hla);
             }
         }
+
+        /// <summary>
+        /// Puts positive numbers from AutoFixture into the placeholders of the pattern, so that each placeholder is an HLA field.
+        /// </summary>
+        private string NameFromPattern(string namePattern) =>
+            string.Format(namePattern, fixture.CreateMany<int>(5).Cast<object>().ToArray());
     }
 }

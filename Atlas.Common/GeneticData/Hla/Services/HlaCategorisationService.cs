@@ -4,7 +4,6 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Atlas.Common.GeneticData.Hla.Models;
 using Atlas.Common.GeneticData.Hla.Models.MolecularHlaTyping;
-using Atlas.Common.GeneticData.Hla.Services.AlleleNameUtils;
 using Atlas.Common.Utils.Http;
 
 namespace Atlas.Common.GeneticData.Hla.Services
@@ -21,6 +20,12 @@ namespace Atlas.Common.GeneticData.Hla.Services
         HlaTypingCategory GetHlaTypingCategory(string hlaDescriptor);
         bool TryGetHlaTypingCategory(string hlaDescriptor, [NotNullWhen(true)] out HlaTypingCategory? category);
 
+        /// <summary>
+        /// Returns <c>true</c> only for a single allele name with the expression suffix <c>N</c>.
+        /// <br/>
+        /// A name that does not end with <c>N</c> gives <c>false</c>, also when it is not a valid HLA name.
+        /// </summary>
+        /// <exception cref="AtlasHttpException">The name ends with <c>N</c>, but it is not a valid HLA name.</exception>
         bool IsNullAllele(string hlaName);
     }
 
@@ -34,6 +39,7 @@ namespace Atlas.Common.GeneticData.Hla.Services
         private static readonly string MolecularFirstFieldPattern = $"\\{MolecularTypingNameConstants.Prefix}?{SingleFieldPattern}";
         private static readonly string AlleleFinalFieldPattern = SingleFieldPattern + OptionalExpressionSuffixPattern;
         private static readonly string NewAllele = "NEW";
+        private const char NullExpressionSuffix = 'N';
 
         private static readonly string AlleleDesignationPattern =
             $"{MolecularFirstFieldPattern}(:{SingleFieldPattern}){{1,3}}{OptionalExpressionSuffixPattern}";
@@ -101,7 +107,8 @@ namespace Atlas.Common.GeneticData.Hla.Services
 
         /// <inheritdoc />
         public bool IsNullAllele(string hlaName) =>
-            GetHlaTypingCategory(hlaName) == HlaTypingCategory.Allele && AlleleSplitter.GetExpressionSuffix(hlaName) == "N";
+            hlaName.TrimEnd().EndsWith(NullExpressionSuffix)
+            && GetHlaTypingCategory(hlaName) == HlaTypingCategory.Allele;
 
         public HlaTypingCategory GetHlaTypingCategory(string hlaDescriptor)
         {
