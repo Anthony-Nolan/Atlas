@@ -38,6 +38,9 @@ Feature flags permit greater control over the release of new features (see this 
 #### Scoring
 * FBC: Each Matching Algorithm and Repeat Search app process reads the grade and confidence weightings (`MatchingAlgorithmPersistent.GradeWeightings` and `ConfidenceWeightings`) once, and keeps them. Before, each search and each scoring request read them from SQL. Ranking results do not change.
   * **Deployment step:** if you change a weight with SQL, restart the Matching Algorithm and Repeat Search functions apps afterwards. Until they restart, they rank with the old weights, and two instances can rank with different weights. Before this version, the next search used the new weight.
+* E: Scoring does less work for each donor: the check for a null allele looks at the last letter of the HLA name first, and runs no regex for a name that does not end with `N`. The results for valid HLA names do not change.
+  * A donor DPB1 name that starts with more than one `*`, and that does not end with `N`, is now scored, because the HLA Metadata Dictionary reads it. Before, the scoring endpoints gave the donor no result, and a search that matched the donor and scored a locus failed with `UnexpectedError` and was retried. A name that starts with more than one `*` and ends with `N` still fails in the same way.
+  * A donor DPB1 name that does not end with `N`, and that the HLA Metadata Dictionary cannot read, now fails at the HLA Metadata Dictionary lookup, with `HlaMetadataDictionaryException` in place of `AtlasHttpException`. The donor still gets no result. This applies only to the scoring endpoints when DPB1 is not scored: data refresh does not add such a donor to the matching database, so a search cannot find it.
 
 ### 4.2.0
 
