@@ -7,6 +7,13 @@ This includes both schema and data workflow changes.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.3.0
+
+### Grade Weighting / Confidence Weighting
+
+* Data workflow change: the apps read the weightings once per process and keep them. After you change a weight with SQL,
+  restart the Matching Algorithm and Repeat Search functions apps. Before, the next search used the new weight.
+
 ## 4.1.0
 
 ### DataRefreshHistory
@@ -78,4 +85,5 @@ Both follow the same schema:
 
 * `Id`
 * `Name` must correspond to an enum value of the appropriate enum 
-* `Weight` - numeric score to give this grade/confidence value
+* `Weight` - numeric score to give this grade/confidence value. From 4.3.0, restart the Matching Algorithm and Repeat Search
+  functions apps after a change: they read the weights once per process.

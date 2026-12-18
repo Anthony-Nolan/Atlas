@@ -1,9 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Atlas.Client.Models.Common.Results;
 using Atlas.Client.Models.Search.Results.Matching.PerLocus;
 using Atlas.MatchingAlgorithm.Data.Persistent.Repositories;
+using AutoFixture;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -15,14 +16,24 @@ namespace Atlas.MatchingAlgorithm.Test.Repositories;
 [TestFixture]
 public class ScoringWeightingRepositoryTests
 {
+    private Fixture fixture;
     private IScoringWeightingReader reader;
     private ServiceProvider provider;
+
+    /// <summary>
+    /// The weights that the reader returns. Each value gets a different weight from AutoFixture, so a test fails if a lookup
+    /// returns the weight of another value.
+    /// </summary>
+    private ScoringWeightingValues weightings;
 
     [SetUp]
     public void SetUp()
     {
+        fixture = new Fixture();
+        weightings = AllWeightings();
+
         reader = Substitute.For<IScoringWeightingReader>();
-        reader.ReadWeightings().Returns(AllWeightings());
+        reader.ReadWeightings().Returns(_ => weightings);
 
         // As in the apps: the repository is a singleton, and the reader is scoped.
         var services = new ServiceCollection();
@@ -39,9 +50,9 @@ public class ScoringWeightingRepositoryTests
     {
         var repository = provider.GetRequiredService<IScoringWeightingRepository>();
 
-        foreach (var (grade, index) in EnumerateValues<MatchGrade>().Select((g, i) => (g, i)))
+        foreach (var grade in EnumerateValues<MatchGrade>())
         {
-            repository.GetGradeWeighting(grade).Should().Be(GradeWeight(index));
+            repository.GetGradeWeighting(grade).Should().Be(weightings.GradeWeights[grade.ToString()]);
         }
     }
 
@@ -50,9 +61,9 @@ public class ScoringWeightingRepositoryTests
     {
         var repository = provider.GetRequiredService<IScoringWeightingRepository>();
 
-        foreach (var (confidence, index) in EnumerateValues<MatchConfidence>().Select((c, i) => (c, i)))
+        foreach (var confidence in EnumerateValues<MatchConfidence>())
         {
-            repository.GetConfidenceWeighting(confidence).Should().Be(ConfidenceWeight(index));
+            repository.GetConfidenceWeighting(confidence).Should().Be(weightings.ConfidenceWeights[confidence.ToString()]);
         }
     }
 
@@ -72,59 +83,63 @@ public class ScoringWeightingRepositoryTests
     }
 
     [Test]
-    public void Constructor_DoesNotReadTheWeightings()
+    public async Task GetWeighting_WithConcurrentFirstCalls_ReadsTheWeightingsOnlyOnce()
     {
-        provider.GetRequiredService<IScoringWeightingRepository>();
+        var calls = Enumerable.Range(0, 20).Select(_ => Task.Run(() =>
+        {
+            using var scope = provider.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<IScoringWeightingRepository>().GetGradeWeighting(MatchGrade.GDna);
+        }));
 
-        reader.DidNotReceive().ReadWeightings();
+        var results = await Task.WhenAll(calls);
+
+        results.Should().AllBeEquivalentTo(weightings.GradeWeights[nameof(MatchGrade.GDna)]);
+        reader.Received(1).ReadWeightings();
     }
 
     [Test]
     public void GetGradeWeighting_WhenTheGradeIsMissing_Throws()
     {
-        reader.ReadWeightings().Returns(AllWeightings(missingGrade: MatchGrade.PGroup));
+        weightings = AllWeightings(missingGrade: MatchGrade.PGroup);
         var repository = provider.GetRequiredService<IScoringWeightingRepository>();
 
-        repository.Invoking(r => r.GetGradeWeighting(MatchGrade.PGroup))
-            .Should().Throw<Exception>().WithMessage("Weighting for grade PGroup not found in database");
+        var act = () => repository.GetGradeWeighting(MatchGrade.PGroup);
+
+        act.Should().Throw<Exception>().WithMessage("Weighting for grade PGroup not found in database");
     }
 
     [Test]
     public void GetConfidenceWeighting_WhenTheConfidenceIsMissing_Throws()
     {
-        reader.ReadWeightings().Returns(AllWeightings(missingConfidence: MatchConfidence.Potential));
+        weightings = AllWeightings(missingConfidence: MatchConfidence.Potential);
         var repository = provider.GetRequiredService<IScoringWeightingRepository>();
 
-        repository.Invoking(r => r.GetConfidenceWeighting(MatchConfidence.Potential))
-            .Should().Throw<Exception>().WithMessage("Weighting for confidence Potential not found in database");
+        var act = () => repository.GetConfidenceWeighting(MatchConfidence.Potential);
+
+        act.Should().Throw<Exception>().WithMessage("Weighting for confidence Potential not found in database");
     }
 
     [Test]
-    public void GetGradeWeighting_AfterTheReadFailed_ReadsAgain()
+    public void GetRepository_AfterTheReadFailed_ReadsAgain()
     {
-        reader.ReadWeightings().Returns(_ => throw new InvalidOperationException("transient SQL error"), _ => AllWeightings());
+        reader.ReadWeightings().Returns(_ => throw new InvalidOperationException("transient SQL error"), _ => weightings);
+
+        var firstResolve = () => provider.GetRequiredService<IScoringWeightingRepository>();
+
+        firstResolve.Should().Throw<InvalidOperationException>();
         var repository = provider.GetRequiredService<IScoringWeightingRepository>();
-
-        repository.Invoking(r => r.GetGradeWeighting(MatchGrade.GDna)).Should().Throw<InvalidOperationException>();
-        repository.GetGradeWeighting(MatchGrade.GDna).Should().Be(GradeWeight(EnumerateValues<MatchGrade>().ToList().IndexOf(MatchGrade.GDna)));
-
+        repository.GetGradeWeighting(MatchGrade.GDna).Should().Be(weightings.GradeWeights[nameof(MatchGrade.GDna)]);
         reader.Received(2).ReadWeightings();
     }
 
-    // Different weights for every value, so a test fails if a lookup returns the weight of another value.
-    private static int GradeWeight(int index) => 100 + index;
-    private static int ConfidenceWeight(int index) => 200 + index;
-
-    private static ScoringWeightingValues AllWeightings(MatchGrade? missingGrade = null, MatchConfidence? missingConfidence = null)
+    private ScoringWeightingValues AllWeightings(MatchGrade? missingGrade = null, MatchConfidence? missingConfidence = null)
     {
         var grades = EnumerateValues<MatchGrade>()
-            .Select((g, i) => (g, i))
-            .Where(x => x.g != missingGrade)
-            .ToDictionary(x => x.g.ToString(), x => GradeWeight(x.i));
+            .Where(g => g != missingGrade)
+            .ToDictionary(g => g.ToString(), _ => fixture.Create<int>());
         var confidences = EnumerateValues<MatchConfidence>()
-            .Select((c, i) => (c, i))
-            .Where(x => x.c != missingConfidence)
-            .ToDictionary(x => x.c.ToString(), x => ConfidenceWeight(x.i));
+            .Where(c => c != missingConfidence)
+            .ToDictionary(c => c.ToString(), _ => fixture.Create<int>());
         return new ScoringWeightingValues(grades, confidences);
     }
 }

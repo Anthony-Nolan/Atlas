@@ -33,6 +33,12 @@ Feature flags permit greater control over the release of new features (see this 
 * BREAKING - Breaking change at the API level
 * FBC - Functionally Breaking Change, i.e., significant change to the behaviour of an existing feature but the API remains unchanged
 
+### 4.3.0
+
+#### Scoring
+* FBC: Each Matching Algorithm and Repeat Search app process reads the grade and confidence weightings (`MatchingAlgorithmPersistent.GradeWeightings` and `ConfidenceWeightings`) once, and keeps them. Before, each search and each scoring request read them from SQL. Ranking results do not change.
+  * **Deployment step:** if you change a weight with SQL, restart the Matching Algorithm and Repeat Search functions apps afterwards. Until they restart, they rank with the old weights, and two instances can rank with different weights. Before this version, the next search used the new weight.
+
 ### 4.2.0
 
 #### Search Results

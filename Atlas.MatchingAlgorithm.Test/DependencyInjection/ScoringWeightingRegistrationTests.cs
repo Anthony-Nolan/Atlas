@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Atlas.MatchingAlgorithm.Data.Persistent.Repositories;
 using Atlas.MatchingAlgorithm.DependencyInjection;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NSubstitute;
 using NUnit.Framework;
 
 namespace Atlas.MatchingAlgorithm.Test.DependencyInjection;
@@ -38,6 +41,11 @@ public class ScoringWeightingRegistrationTests
     {
         ShouldBeRegistered(services, typeof(IScoringWeightingRepository), typeof(ScoringWeightingRepository), ServiceLifetime.Singleton);
         ShouldBeRegistered(services, typeof(IScoringWeightingReader), typeof(ScoringWeightingReader), ServiceLifetime.Scoped);
+
+        // The repository reads the weightings when it is built, so the provider gets a reader that does not need SQL.
+        var reader = Substitute.For<IScoringWeightingReader>();
+        reader.ReadWeightings().Returns(new ScoringWeightingValues(new Dictionary<string, int>(), new Dictionary<string, int>()));
+        services.Replace(ServiceDescriptor.Scoped(_ => reader));
 
         // A singleton must not take a scoped service: ValidateScopes would throw here if it did.
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });

@@ -94,7 +94,7 @@ The results will be ordered by a number of factors, including:
 - Weighted match grades
 - Weighted match confidences
 
-(The weightings will be defined in external storage, so they can be easily tweaked without a re-deploy)
+(The weightings are in the `GradeWeightings` and `ConfidenceWeightings` tables of the persistent database, so they can be changed with SQL, without a re-deploy. Each app process reads them once and keeps them: after a change, restart the Matching Algorithm and Repeat Search functions apps.)
 
 N.B. The search team may want to account for other factors when viewing results, such as donor age, CBU cell count, etc - presentation of the final match list is deemed the responsibility of the consumer that initiated the Atlas search, as it would hold the additional patient and donor data needed to make such front-end, user-facing decisions.
 
