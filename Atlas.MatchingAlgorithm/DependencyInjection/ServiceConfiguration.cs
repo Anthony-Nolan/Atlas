@@ -529,7 +529,9 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
             services.AddScoped<ISearchRunner, SearchRunner>();
 
             // Repositories
-            services.AddScoped<IScoringWeightingRepository, ScoringWeightingRepository>();
+            services.AddScoped<IScoringWeightingReader, ScoringWeightingReader>();
+            // Singleton: it reads the weightings once per process, through IScoringWeightingReader in its own scope.
+            services.AddSingleton<IScoringWeightingRepository, ScoringWeightingRepository>();
 
             services.RegisterFeatureManager();
 
