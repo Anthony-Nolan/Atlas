@@ -1,5 +1,4 @@
-﻿using Atlas.Client.Models.Search.Results.Matching;
-using Atlas.Client.Models.Search.Results.ResultSet;
+﻿using Atlas.Client.Models.Search.Results.ResultSet;
 using Atlas.Common.ApplicationInsights;
 using Atlas.Common.AzureStorage.Blob;
 using NSubstitute;
@@ -27,8 +26,14 @@ namespace Atlas.Common.Test.AzureStorage
         [TestCase(-1)]
         public void UploadResults_WhenBatchSizeIsNotPositive_ThrowsBeforeUploadingAnything(int batchSize)
         {
+            var resultSet = new OriginalSearchResultSet
+            {
+                SearchRequestId = "search-request-id",
+                BlobStorageContainerName = "results-container"
+            };
+
             var ex = Assert.ThrowsAsync<InvalidOperationException>(() =>
-                client.UploadResults(Arg.Any<ResultSet<MatchingAlgorithmResult>>(), batchSize, BatchFolder));
+                client.UploadResults(resultSet, batchSize, BatchFolder));
 
             Assert.That(ex.Message, Does.Contain("searchResultsBatchSize"));
         }
