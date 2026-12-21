@@ -15,6 +15,7 @@
     "MacDictionary:TableName": "AtlasMultipleAlleleCodes",
     "Maintenance:GCCollect:CronSchedule": "*/30 * * * * *",
     "MatchingConfiguration:MatchingBatchSize": 250000,
+    "ScoringCache:MaximumEntries": 1000000,
     "MessagingServiceBus:ConnectionString": "override-this",
     "MessagingServiceBus:SearchRequestsMaxDeliveryCount": 10,
     "MessagingServiceBus:SearchRequestsSubscription": "matching-algorithm",

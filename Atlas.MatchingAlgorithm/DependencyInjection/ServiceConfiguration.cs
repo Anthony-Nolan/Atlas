@@ -165,6 +165,7 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
             Func<IServiceProvider, SearchTrackingServiceBusSettings> fetchSearchTrackingServiceBusSettings,
             Func<IServiceProvider, NotificationsServiceBusSettings> fetchNotificationsServiceBusSettings,
             Func<IServiceProvider, MatchingConfigurationSettings> fetchMatchingConfigurationSettings,
+            Func<IServiceProvider, ScoringCacheSettings> fetchScoringCacheSettings,
             Func<IServiceProvider, string> fetchPersistentSqlConnectionString,
             Func<IServiceProvider, string> fetchTransientASqlConnectionString,
             Func<IServiceProvider, string> fetchTransientBSqlConnectionString,
@@ -184,7 +185,7 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
 
             services.RegisterHlaMetadataDictionary(fetchHlaMetadataDictionarySettings, fetchApplicationInsightsSettings, fetchMacDictionarySettings);
 
-            services.RegisterSearchServices(fetchMatchingConfigurationSettings);
+            services.RegisterSearchServices(fetchMatchingConfigurationSettings, fetchScoringCacheSettings);
 
             // For the SearchServiceBusClient that RegisterSearchServices registers.
             services.RegisterServiceBusAsKeyedServices(
@@ -207,6 +208,7 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
             Func<IServiceProvider, SearchTrackingServiceBusSettings> fetchSearchTrackingServiceBusSettings,
             Func<IServiceProvider, NotificationsServiceBusSettings> fetchNotificationsServiceBusSettings,
             Func<IServiceProvider, MatchingConfigurationSettings> fetchMatchingConfigurationSettings,
+            Func<IServiceProvider, ScoringCacheSettings> fetchScoringCacheSettings,
             Func<IServiceProvider, string> fetchPersistentSqlConnectionString,
             Func<IServiceProvider, string> fetchTransientASqlConnectionString,
             Func<IServiceProvider, string> fetchTransientBSqlConnectionString,
@@ -221,6 +223,7 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
                 fetchSearchTrackingServiceBusSettings,
                 fetchNotificationsServiceBusSettings,
                 fetchMatchingConfigurationSettings,
+                fetchScoringCacheSettings,
                 fetchPersistentSqlConnectionString,
                 fetchTransientASqlConnectionString,
                 fetchTransientBSqlConnectionString,
@@ -483,10 +486,12 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
         /// </summary>
         private static void RegisterSearchServices(
             this IServiceCollection services,
-            Func<IServiceProvider, MatchingConfigurationSettings> fetchMatchingConfigurationSettings)
+            Func<IServiceProvider, MatchingConfigurationSettings> fetchMatchingConfigurationSettings,
+            Func<IServiceProvider, ScoringCacheSettings> fetchScoringCacheSettings)
         {
             services.RegisterSettingsForMatching(
-                fetchMatchingConfigurationSettings
+                fetchMatchingConfigurationSettings,
+                fetchScoringCacheSettings
             );
 
             services.AddScoped<ISearchService, SearchService>();
@@ -519,6 +524,12 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
             services.AddScoped<IScoringRequestService, ScoringRequestService>();
             services.AddScoped<IScoreResultAggregator, ScoreResultAggregator>();
             services.AddScoped<IScoringCache, ScoringCache>();
+            // Singleton, so that the entries live for the whole process. Also an IHlaVersionedCache, so that the HLA Metadata
+            // Dictionary cache invalidation clears them.
+            services.TryAddSingleton<IScoringCacheProvider>(sp =>
+                new ScoringCacheProvider(sp.GetRequiredService<ScoringCacheSettings>().MaximumEntries));
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IHlaVersionedCache, IScoringCacheProvider>(sp =>
+                sp.GetRequiredService<IScoringCacheProvider>()));
             services.AddScoped<IDpb1TceGroupMatchCalculator, Dpb1TceGroupMatchCalculator>();
 
             // Also used for dispatching searches, registered independently in ProjectInterfaceOrchestrationConfiguration.cs
@@ -672,9 +683,11 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
 
         private static void RegisterSettingsForMatching(
             this IServiceCollection services,
-            Func<IServiceProvider, MatchingConfigurationSettings> fetchMatchingConfigurationSettings)
+            Func<IServiceProvider, MatchingConfigurationSettings> fetchMatchingConfigurationSettings,
+            Func<IServiceProvider, ScoringCacheSettings> fetchScoringCacheSettings)
         {
             services.MakeSettingsAvailableForUse(fetchMatchingConfigurationSettings);
+            services.MakeSettingsAvailableForUse(fetchScoringCacheSettings);
         }
 
         private static void RegisterSettingsForDataRefresh(

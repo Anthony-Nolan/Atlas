@@ -1,5 +1,4 @@
-﻿using Atlas.Common.Caching;
-using Atlas.Common.Test.SharedTestHelpers.Builders;
+﻿using Atlas.Common.Test.SharedTestHelpers.Builders;
 using Atlas.HlaMetadataDictionary.ExternalInterface.Models.HLATypings;
 using Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata;
 using Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata.ScoringMetadata;
@@ -9,6 +8,7 @@ using Atlas.MatchingAlgorithm.Common.Models.Scoring;
 using Atlas.MatchingAlgorithm.Services.ConfigurationProviders;
 using Atlas.MatchingAlgorithm.Services.Search.Scoring;
 using Atlas.MatchingAlgorithm.Services.Search.Scoring.Grading;
+using Atlas.MatchingAlgorithm.Settings;
 using NSubstitute;
 using NUnit.Framework;
 using System;
@@ -34,7 +34,7 @@ namespace Atlas.MatchingAlgorithm.Test.Services.Search.Scoring.Grading
         {
             var hlaCategoriser = Substitute.For<IHlaCategorisationService>();
             var scoringCache = new ScoringCache(
-                new PersistentCacheProvider(AppCacheBuilder.NewDefaultCache()),
+                new ScoringCacheProvider(ScoringCacheSettings.DefaultMaximumEntries),
                 Substitute.For<IActiveHlaNomenclatureVersionAccessor>());
 
             gradingService = new GradingService(hlaCategoriser, scoringCache);

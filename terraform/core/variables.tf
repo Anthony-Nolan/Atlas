@@ -386,6 +386,12 @@ variable "MATCHING_BATCH_SIZE" {
   description = "Batch size at which donors will be iterated in the matching algorithm. Larger = quicker, but higher memory footprint."
 }
 
+variable "MATCHING_SCORING_CACHE_MAXIMUM_ENTRIES" {
+  type        = number
+  default     = 1000000
+  description = "The most scoring results that the scoring cache of one matching algorithm or repeat search process keeps. At the limit, new results are not kept and about 5% of the results are removed: more calculations, not wrong results. Must be 1 or more."
+}
+
 variable "MATCHING_DATA_REFRESH_AUTO_RUN" {
   type        = bool
   default     = true

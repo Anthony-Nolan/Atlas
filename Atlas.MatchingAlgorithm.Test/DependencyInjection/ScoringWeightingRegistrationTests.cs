@@ -23,7 +23,7 @@ public class ScoringWeightingRegistrationTests
     {
         var services = new ServiceCollection();
         services.RegisterSearch(_ => null, _ => null, _ => null, _ => null, _ => null, _ => null, _ => null, _ => null,
-            _ => null, _ => null, _ => null, _ => null);
+            _ => null, _ => null, _ => null, _ => null, _ => null);
 
         ShouldRegisterBoth(services);
     }

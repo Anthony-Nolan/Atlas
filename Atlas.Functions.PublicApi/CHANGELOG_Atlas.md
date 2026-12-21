@@ -52,6 +52,7 @@ Feature flags permit greater control over the release of new features (see this 
 
 #### Matching Algorithm
 * BF: A search with scoring ran all of matching two times. The first run only counted the matching results. The second run gave the rows to score. Now matching runs once, for original and repeat searches. The search results do not change. Each attempt of a search now sends `MatchingAlgorithmCoreMatchingStarted` and `MatchingAlgorithmCoreMatchingEnded` once. A split search logs the trace with the number of duplicate rows removed once. In Search Tracking, `AlgorithmCore_Matching_StartTimeUtc` now has the start of the only run of matching. Before, it had the start of the second run.
+* FBC: The scoring results (grade, confidence and antigen match of each pair of patient and donor HLA names at a locus) are now in a separate cache in each Matching Algorithm and Repeat Search app process, with an entry limit: the new Terraform variable `MATCHING_SCORING_CACHE_MAXIMUM_ENTRIES` (default `1000000`). Before, they were in the cache of the HLA Metadata Dictionary data, with no limit. At the limit, new results are not kept, and about 5 % of the results are removed, so scoring calculates more. The results now expire one day after they were added; before, they did not expire. The cache is still cleared when the HLA Metadata Dictionary is recreated. Scoring results do not change. See [the configuration](/README_Configuration.md#matching-algorithm).
 
 ### 4.2.0
 

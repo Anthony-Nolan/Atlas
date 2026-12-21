@@ -35,6 +35,8 @@ locals {
 
     "MatchingConfiguration:MatchingBatchSize" = var.MATCHING_BATCH_SIZE,
 
+    "ScoringCache:MaximumEntries" = var.MATCHING_SCORING_CACHE_MAXIMUM_ENTRIES,
+
     "MessagingServiceBus:ConnectionString"               = var.key_vault.secret_refs["servicebus-read-write-connection-string"]
     "MessagingServiceBus:SearchRequestsMaxDeliveryCount" = azurerm_servicebus_subscription.matching-requests-matching-algorithm.max_delivery_count
     "MessagingServiceBus:SearchRequestsSubscription"     = azurerm_servicebus_subscription.matching-requests-matching-algorithm.name

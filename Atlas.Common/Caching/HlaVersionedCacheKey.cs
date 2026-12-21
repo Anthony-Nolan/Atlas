@@ -10,7 +10,9 @@ namespace Atlas.Common.Caching
     /// <para>
     /// This lives in Atlas.Common rather than in the HLA Metadata Dictionary because the keys it has to recognise are
     /// minted in two projects - the dictionary's own repositories and services, and the Matching Algorithm's
-    /// <c>ScoringCache</c>, whose entries are keyed by nomenclature version and go stale at the same moment.
+    /// <c>ScoringCache</c>, whose entries are keyed by nomenclature version and go stale at the same moment. The
+    /// <c>ScoringCache</c> entries are in their own cache, not in the persistent cache; the invalidator reaches that
+    /// cache through <see cref="IHlaVersionedCache"/>.
     /// </para>
     ///
     /// <para>
@@ -60,8 +62,9 @@ namespace Atlas.Common.Caching
                 return true;
             }
 
-            // "{Prefix}:v{version};l{locus};d{donor};p{patient}" - the Matching Algorithm's ScoringCache. ';' cannot
-            // appear in an HLA name, so this shape cannot be produced by accident.
+            // "{Prefix}:v{version};l{locus};d{donor};p{patient}" - the Matching Algorithm's ScoringCache, which keeps
+            // its entries in its own cache, reached through IHlaVersionedCache. ';' cannot appear in an HLA name, so
+            // this shape cannot be produced by accident.
             return cacheKey.Contains($":v{version};", StringComparison.Ordinal);
         }
     }

@@ -1,11 +1,11 @@
 ﻿using Microsoft.Extensions.Caching.Memory;
 using Atlas.Common.Caching;
 using Atlas.Common.Public.Models.GeneticData;
-using Atlas.Common.Test.SharedTestHelpers.Builders;
 using Atlas.Client.Models.Common.Results;
 using Atlas.Client.Models.Search.Results.Matching.PerLocus;
 using Atlas.MatchingAlgorithm.Services.ConfigurationProviders;
 using Atlas.MatchingAlgorithm.Services.Search.Scoring;
+using Atlas.MatchingAlgorithm.Settings;
 using AwesomeAssertions;
 using NSubstitute;
 using NUnit.Framework;
@@ -15,7 +15,9 @@ namespace Atlas.MatchingAlgorithm.Test.Services.Search.Scoring
     /// <summary>
     /// <see cref="ScoringCache"/> keys its entries by HLA nomenclature version, so they go stale at the moment the
     /// dictionary's stored data is recreated - but the key format lives here, in the Matching Algorithm, while the
-    /// code that recognises it lives in <see cref="HlaVersionedCacheKey"/> in Atlas.Common.
+    /// code that recognises it lives in <see cref="HlaVersionedCacheKey"/> in Atlas.Common. The entries are in the
+    /// scoring cache of <see cref="ScoringCacheProvider"/>, which the invalidation clears through
+    /// <see cref="IHlaVersionedCache.RemoveWhere"/>.
     ///
     /// <para>
     /// This fixture is the guard on that seam. If a scoring cache key is ever reformatted without updating
@@ -29,14 +31,14 @@ namespace Atlas.MatchingAlgorithm.Test.Services.Search.Scoring
         private const string RecreatedVersion = "3650";
         private const string OtherVersion = "3660";
 
-        private IPersistentCacheProvider cacheProvider;
+        private IScoringCacheProvider cacheProvider;
         private IActiveHlaNomenclatureVersionAccessor versionAccessor;
         private IScoringCache scoringCache;
 
         [SetUp]
         public void SetUp()
         {
-            cacheProvider = AppCacheBuilder.NewPersistentCacheProvider();
+            cacheProvider = new ScoringCacheProvider(ScoringCacheSettings.DefaultMaximumEntries);
             versionAccessor = Substitute.For<IActiveHlaNomenclatureVersionAccessor>();
             scoringCache = new ScoringCache(cacheProvider, versionAccessor);
         }

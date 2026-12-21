@@ -1,4 +1,5 @@
-﻿using Atlas.Common.ApplicationInsights;
+﻿using System.Collections.Generic;
+using Atlas.Common.ApplicationInsights;
 using Atlas.Common.Caching;
 
 namespace Atlas.HlaMetadataDictionary.ExternalInterface
@@ -23,17 +24,29 @@ namespace Atlas.HlaMetadataDictionary.ExternalInterface
     internal class HlaMetadataCacheInvalidator : IHlaMetadataCacheInvalidator
     {
         private readonly IPersistentCacheProvider cacheProvider;
+        private readonly IEnumerable<IHlaVersionedCache> otherCaches;
         private readonly IAtlasLogger logger;
 
-        public HlaMetadataCacheInvalidator(IPersistentCacheProvider cacheProvider, IAtlasLogger logger)
+        public HlaMetadataCacheInvalidator(
+            IPersistentCacheProvider cacheProvider,
+            IEnumerable<IHlaVersionedCache> otherCaches,
+            IAtlasLogger logger)
         {
             this.cacheProvider = cacheProvider;
+            this.otherCaches = otherCaches;
             this.logger = logger;
         }
 
         public void InvalidateCaches(string hlaNomenclatureVersion)
         {
-            cacheProvider.RemoveWhere(key => HlaVersionedCacheKey.Matches(key, hlaNomenclatureVersion));
+            bool KeyPredicate(string key) => HlaVersionedCacheKey.Matches(key, hlaNomenclatureVersion);
+
+            cacheProvider.RemoveWhere(KeyPredicate);
+
+            foreach (var otherCache in otherCaches)
+            {
+                otherCache.RemoveWhere(KeyPredicate);
+            }
 
             logger.SendTrace(
                 "HLA-METADATA-DICTIONARY REFRESH: Cleared in-memory caches following recreation of the dictionary at " +

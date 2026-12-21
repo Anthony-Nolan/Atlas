@@ -1,7 +1,6 @@
 using System;
 using Atlas.Client.Models.Common.Results;
 using Atlas.Client.Models.Search.Results.Matching.PerLocus;
-using Atlas.Common.Caching;
 using Atlas.Common.Public.Models.GeneticData;
 using Atlas.MatchingAlgorithm.Services.ConfigurationProviders;
 using LazyCache;
@@ -10,7 +9,7 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
 {
     /// <summary>
-    /// Wraps a cache provided by LazyCache
+    /// Wraps the scoring cache of <see cref="IScoringCacheProvider"/>: a LazyCache cache with an entry limit.
     /// Used to ensure consistent key creation for cached items
     /// </summary>
     public interface IScoringCache
@@ -22,11 +21,21 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
 
     public class ScoringCache : IScoringCache
     {
+        /// <summary>
+        /// The size must be on the policy, not set on the <see cref="ICacheEntry"/> in the factory: LazyCache commits the
+        /// entry before the factory runs, and a cache with a size limit throws for an entry that has no size.
+        /// </summary>
+        private static readonly MemoryCacheEntryOptions EntryOptions = new()
+        {
+            Size = 1,
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1)
+        };
+
         private readonly IAppCache cache;
         private readonly IActiveHlaNomenclatureVersionAccessor hlaNomenclatureVersionAccessor;
 
         public ScoringCache(
-            IPersistentCacheProvider cacheProvider,
+            IScoringCacheProvider cacheProvider,
             IActiveHlaNomenclatureVersionAccessor hlaNomenclatureVersionAccessor)
         {
             cache = cacheProvider.Cache;
@@ -36,7 +45,7 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
         public MatchGrade GetOrAddMatchGrade(Locus locus, string patientHlaName, string donorHlaName, Func<ICacheEntry, MatchGrade> func)
         {
             var cacheKey = $"MatchGrade:v{hlaNomenclatureVersionAccessor.GetActiveHlaNomenclatureVersion()};l{locus};d{donorHlaName};p{patientHlaName}";
-            return cache.GetOrAdd(cacheKey, e => Calculate(ScoringStage.GradeCalculation, ScoringStageTimings.CountGradeCalculation, func, e));
+            return cache.GetOrAdd(cacheKey, e => Calculate(ScoringStage.GradeCalculation, ScoringStageTimings.CountGradeCalculation, func, e), EntryOptions);
         }
 
         public MatchConfidence GetOrAddMatchConfidence(
@@ -46,7 +55,7 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
             Func<ICacheEntry, MatchConfidence> func)
         {
             var cacheKey = $"MatchConfidence:v{hlaNomenclatureVersionAccessor.GetActiveHlaNomenclatureVersion()};l{locus};d{donorHlaName};p{patientHlaName}";
-            return cache.GetOrAdd(cacheKey, e => Calculate(ScoringStage.ConfidenceCalculation, ScoringStageTimings.CountConfidenceCalculation, func, e));
+            return cache.GetOrAdd(cacheKey, e => Calculate(ScoringStage.ConfidenceCalculation, ScoringStageTimings.CountConfidenceCalculation, func, e), EntryOptions);
         }
 
         /// <inheritdoc />
@@ -57,7 +66,7 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
             Func<ICacheEntry, bool?> func)
         {
             var cacheKey = $"IsAntigenMatch:v{hlaNomenclatureVersionAccessor.GetActiveHlaNomenclatureVersion()};l{locus};d{donorHlaName};p{patientHlaName}";
-            return cache.GetOrAdd(cacheKey, e => Calculate(ScoringStage.AntigenMatchCalculation, ScoringStageTimings.CountAntigenMatchCalculation, func, e));
+            return cache.GetOrAdd(cacheKey, e => Calculate(ScoringStage.AntigenMatchCalculation, ScoringStageTimings.CountAntigenMatchCalculation, func, e), EntryOptions);
         }
 
         /// <summary>Runs a cache miss's calculation, counted and timed for the ATL-446 scoring telemetry.</summary>

@@ -13,6 +13,7 @@
     "MacDictionary:AzureStorageConnectionString": "UseDevelopmentStorage=true",
     "MacDictionary:TableName": "AtlasMultipleAlleleCodes",
     "MatchingConfiguration:MatchingBatchSize": 250000,
+    "ScoringCache:MaximumEntries": 1000000,
     "MessagingServiceBus:ConnectionString": "override-this",
     "MessagingServiceBus:OriginalSearchRequestsSubscription": "repeat-search",
     "MessagingServiceBus:OriginalSearchRequestsTopic": "matching-results-ready",

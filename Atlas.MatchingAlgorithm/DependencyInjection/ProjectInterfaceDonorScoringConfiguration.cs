@@ -18,6 +18,7 @@ using Atlas.MatchingAlgorithm.Services.Search.Scoring.Ranking;
 using Atlas.MatchingAlgorithm.Settings;
 using Atlas.MultipleAlleleCodeDictionary.Settings;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Atlas.MatchingAlgorithm.DependencyInjection
 {
@@ -83,6 +84,11 @@ namespace Atlas.MatchingAlgorithm.DependencyInjection
 
             services.RegisterLifeTimeScopedCacheTypes();
             services.AddScoped<IScoringCache, ScoringCache>();
+            // Singleton, so that the entries live for the whole process. Also an IHlaVersionedCache, so that the HLA Metadata
+            // Dictionary cache invalidation clears them.
+            services.TryAddSingleton<IScoringCacheProvider>(_ => new ScoringCacheProvider(ScoringCacheSettings.DefaultMaximumEntries));
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IHlaVersionedCache, IScoringCacheProvider>(sp =>
+                sp.GetRequiredService<IScoringCacheProvider>()));
 
             services.AddScoped<IDonorScoringService, DonorScoringService>();
             services.AddScoped<IGradingService, GradingService>();

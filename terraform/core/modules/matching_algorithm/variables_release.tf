@@ -167,6 +167,10 @@ variable "MATCHING_BATCH_SIZE" {
   type = number
 }
 
+variable "MATCHING_SCORING_CACHE_MAXIMUM_ENTRIES" {
+  type = number
+}
+
 variable "MAX_CONCURRENT_SERVICEBUS_FUNCTIONS" {
   type = number
 }

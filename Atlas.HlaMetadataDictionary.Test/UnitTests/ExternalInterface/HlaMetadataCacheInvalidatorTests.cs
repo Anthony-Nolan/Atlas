@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System;
+using System.Threading.Tasks;
 using Atlas.Common.ApplicationInsights;
 using Atlas.Common.Caching;
 using Atlas.Common.GeneticData.Hla.Models;
@@ -10,6 +11,7 @@ using Atlas.HlaMetadataDictionary.ExternalInterface.Exceptions;
 using Atlas.HlaMetadataDictionary.InternalModels.Metadata;
 using Atlas.HlaMetadataDictionary.Repositories.MetadataRepositories;
 using Atlas.HlaMetadataDictionary.Services.DataRetrieval;
+using AutoFixture;
 using AwesomeAssertions;
 using NSubstitute;
 using NSubstitute.ReturnsExtensions;
@@ -30,7 +32,9 @@ namespace Atlas.HlaMetadataDictionary.Test.UnitTests.ExternalInterface
         private const string OtherVersion = "3660";
         private const string AlleleName = "A*01:01";
 
+        private Fixture fixture;
         private IPersistentCacheProvider cacheProvider;
+        private IHlaVersionedCache[] otherCaches;
         private IAlleleNamesMetadataRepository repository;
         private AlleleNamesMetadataService metadataService;
         private IHlaMetadataCacheInvalidator invalidator;
@@ -38,7 +42,9 @@ namespace Atlas.HlaMetadataDictionary.Test.UnitTests.ExternalInterface
         [SetUp]
         public void SetUp()
         {
+            fixture = new Fixture();
             cacheProvider = AppCacheBuilder.NewPersistentCacheProvider();
+            otherCaches = [Substitute.For<IHlaVersionedCache>(), Substitute.For<IHlaVersionedCache>()];
 
             repository = Substitute.For<IAlleleNamesMetadataRepository>();
             repository.GetAlleleNameIfExists(default, default, default)
@@ -48,7 +54,7 @@ namespace Atlas.HlaMetadataDictionary.Test.UnitTests.ExternalInterface
             hlaCategorisationService.GetHlaTypingCategory(default).ReturnsForAnyArgs(HlaTypingCategory.Allele);
 
             metadataService = new AlleleNamesMetadataService(repository, hlaCategorisationService, cacheProvider);
-            invalidator = new HlaMetadataCacheInvalidator(cacheProvider, Substitute.For<IAtlasLogger>());
+            invalidator = new HlaMetadataCacheInvalidator(cacheProvider, otherCaches, Substitute.For<IAtlasLogger>());
         }
 
         /// <summary>
@@ -147,6 +153,46 @@ namespace Atlas.HlaMetadataDictionary.Test.UnitTests.ExternalInterface
             await metadataService.GetCurrentAlleleNames(Locus.A, AlleleName, RecreatedVersion);
 
             await repository.Received(1).GetAlleleNameIfExists(Locus.A, AlleleName, RecreatedVersion);
+        }
+
+        /// <summary>
+        /// The Matching Algorithm's scoring results are keyed by version too, but are in a cache of their own.
+        /// </summary>
+        [Test]
+        public void InvalidateCaches_RemovesMatchingKeysFromEachOtherCache()
+        {
+            var predicates = new Func<string, bool>[otherCaches.Length];
+            for (var i = 0; i < otherCaches.Length; i++)
+            {
+                var index = i;
+                otherCaches[i].RemoveWhere(Arg.Do<Func<string, bool>>(predicate => predicates[index] = predicate));
+            }
+
+            invalidator.InvalidateCaches(RecreatedVersion);
+
+            var locus = fixture.Create<Locus>();
+            var donorName = fixture.Create<int>();
+            var patientName = fixture.Create<int>();
+            foreach (var predicate in predicates)
+            {
+                predicate.Should().NotBeNull();
+                predicate($"MatchGrade:v{RecreatedVersion};l{locus};d{donorName};p{patientName}").Should().BeTrue();
+                predicate($"MatchGrade:v{OtherVersion};l{locus};d{donorName};p{patientName}").Should().BeFalse();
+            }
+        }
+
+        [Test]
+        public async Task InvalidateCaches_WithNoOtherCaches_StillClearsThePersistentCache()
+        {
+            var invalidatorWithNoOtherCaches = new HlaMetadataCacheInvalidator(
+                cacheProvider, Array.Empty<IHlaVersionedCache>(), Substitute.For<IAtlasLogger>());
+            await metadataService.GetCurrentAlleleNames(Locus.A, AlleleName, RecreatedVersion);
+            await repository.Received(1).GetAlleleNameIfExists(Locus.A, AlleleName, RecreatedVersion);
+
+            invalidatorWithNoOtherCaches.InvalidateCaches(RecreatedVersion);
+            await metadataService.GetCurrentAlleleNames(Locus.A, AlleleName, RecreatedVersion);
+
+            await repository.Received(2).GetAlleleNameIfExists(Locus.A, AlleleName, RecreatedVersion);
         }
     }
 }

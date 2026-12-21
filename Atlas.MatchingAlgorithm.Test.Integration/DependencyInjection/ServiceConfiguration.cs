@@ -65,6 +65,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.DependencyInjection
                 OptionsReaderFor<SearchTrackingServiceBusSettings>(),
                 _ => new NotificationsServiceBusSettings(),
                 _ => new MatchingConfigurationSettings {MatchingBatchSize = 250000},
+                _ => new ScoringCacheSettings(),
                 ConnectionStringReader(PersistentSqlConnectionStringKey),
                 ConnectionStringReader(TransientASqlConnectionStringKey),
                 ConnectionStringReader(TransientBSqlConnectionStringKey),

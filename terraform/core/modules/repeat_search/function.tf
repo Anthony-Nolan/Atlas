@@ -61,6 +61,8 @@ resource "azurerm_windows_function_app" "atlas_repeat_search_function" {
 
     "MatchingConfiguration:MatchingBatchSize" = var.MATCHING_BATCH_SIZE
 
+    "ScoringCache:MaximumEntries" = var.MATCHING_SCORING_CACHE_MAXIMUM_ENTRIES
+
     "MessagingServiceBus:ConnectionString"                     = var.key_vault.secret_refs["servicebus-read-write-connection-string"]
     "MessagingServiceBus:OriginalSearchRequestsSubscription"   = azurerm_servicebus_subscription.original-search-results-ready-repeat-search-listener.name
     "MessagingServiceBus:OriginalSearchRequestsTopic"          = var.original-search-matching-results-topic.name

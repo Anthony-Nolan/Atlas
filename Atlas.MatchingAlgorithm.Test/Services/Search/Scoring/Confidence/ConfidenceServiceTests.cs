@@ -1,5 +1,4 @@
-﻿using Atlas.Common.Caching;
-using Atlas.HlaMetadataDictionary.ExternalInterface.Models.HLATypings;
+﻿using Atlas.HlaMetadataDictionary.ExternalInterface.Models.HLATypings;
 using Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata;
 using Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata.ScoringMetadata;
 using Atlas.HlaMetadataDictionary.Test.TestHelpers.Builders;
@@ -8,10 +7,8 @@ using Atlas.MatchingAlgorithm.Common.Models.Scoring;
 using Atlas.MatchingAlgorithm.Services.ConfigurationProviders;
 using Atlas.MatchingAlgorithm.Services.Search.Scoring;
 using Atlas.MatchingAlgorithm.Services.Search.Scoring.Confidence;
-using LazyCache;
-using LazyCache.Providers;
+using Atlas.MatchingAlgorithm.Settings;
 using AwesomeAssertions;
-using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using NUnit.Framework;
 using System.Collections.Generic;
@@ -37,7 +34,7 @@ namespace Atlas.MatchingAlgorithm.Test.Services.Search.Scoring.Confidence
             var hlaCategorisationService = Substitute.For<IHlaCategorisationService>();
             var confidenceCalculator = new ConfidenceCalculator();
             var scoringCache = new ScoringCache(
-                new PersistentCacheProvider(new CachingService(new MemoryCacheProvider(new MemoryCache(new MemoryCacheOptions())))),
+                new ScoringCacheProvider(ScoringCacheSettings.DefaultMaximumEntries),
                 Substitute.For<IActiveHlaNomenclatureVersionAccessor>());
 
             confidenceService = new ConfidenceService(hlaCategorisationService, confidenceCalculator, scoringCache);
