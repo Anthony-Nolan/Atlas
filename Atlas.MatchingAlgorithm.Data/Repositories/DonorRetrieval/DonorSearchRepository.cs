@@ -205,9 +205,16 @@ JOIN {matchingHlaTableName} m ON m.HlaNameId = hlaPGroupRelations.HlaNameId
 
 CREATE INDEX IX_Temp_Position2 ON #Pos2(DonorId2);
 
+CREATE TABLE #Results (DonorId int NOT NULL, TypePosition1 int NULL, TypePosition2 int NULL);
+CREATE CLUSTERED INDEX IX_Temp_Results ON #Results(DonorId);
+
+INSERT INTO #Results (DonorId, TypePosition1, TypePosition2)
 SELECT DISTINCT {selectDonorIdStatement} as DonorId, TypePosition1, TypePosition2
 FROM #Pos1 as m_1
-{joinType} JOIN #Pos2 as m_2 ON DonorId1 = DonorId2
+{joinType} JOIN #Pos2 as m_2 ON DonorId1 = DonorId2;
+
+SELECT DonorId, TypePosition1, TypePosition2
+FROM #Results
 ORDER BY DonorId
 ";
                     await using (var conn = new SqlConnection(ConnectionStringProvider.GetConnectionString()))
@@ -226,7 +233,13 @@ ORDER BY DonorId
                             : new { cutOffDate };
 
                         // This is streamed from the database via disabling buffering (the default CommandFlags value = `Buffered`).
-                        // This allows us to minimise our memory footprint, by not loading all donors into memory at once, and filtering as we go. 
+                        // This allows us to minimise our memory footprint, by not loading all donors into memory at once, and filtering as we go.
+                        //
+                        // The caller stops reading this stream while it queries the next locus, so the last statement can stay open for a long time.
+                        // The DISTINCT and the sort run in the INSERT into #Results, which ends before any row is sent. The last statement reads
+                        // #Results in its clustered index order, so it needs no sort and holds no SQL memory grant while it is open.
+                        // If it held a grant, concurrent searches could fill the grant pool with open queries, while their next-locus
+                        // queries wait in RESOURCE_SEMAPHORE for that memory (ATL-671).
                         var commandDefinition = new CommandDefinition(
                             sql,
                             commandTimeout: 3600,
