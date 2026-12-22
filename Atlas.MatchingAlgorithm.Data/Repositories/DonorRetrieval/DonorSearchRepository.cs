@@ -211,7 +211,8 @@ CREATE CLUSTERED INDEX IX_Temp_Results ON #Results(DonorId);
 INSERT INTO #Results (DonorId, TypePosition1, TypePosition2)
 SELECT DISTINCT {selectDonorIdStatement} as DonorId, TypePosition1, TypePosition2
 FROM #Pos1 as m_1
-{joinType} JOIN #Pos2 as m_2 ON DonorId1 = DonorId2;
+{joinType} JOIN #Pos2 as m_2 ON DonorId1 = DonorId2
+OPTION (RECOMPILE);
 
 SELECT DonorId, TypePosition1, TypePosition2
 FROM #Results
@@ -240,6 +241,11 @@ ORDER BY DonorId
                         // #Results in its clustered index order, so it needs no sort and holds no SQL memory grant while it is open.
                         // If it held a grant, concurrent searches could fill the grant pool with open queries, while their next-locus
                         // queries wait in RESOURCE_SEMAPHORE for that memory (ATL-671).
+                        //
+                        // The INSERT has OPTION (RECOMPILE), because the sizes of #Pos1 and #Pos2 differ a lot between searches. Without it,
+                        // SQL Server can reuse a nested loops plan made for small temp tables, which cannot finish within the timeout when
+                        // the tables have millions of rows (ATL-673). A join hint would avoid the nested loops, but not a reused memory
+                        // grant that is too small.
                         var commandDefinition = new CommandDefinition(
                             sql,
                             commandTimeout: 3600,
