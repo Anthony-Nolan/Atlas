@@ -28,9 +28,9 @@ public class SearchServiceTests
     private IMatchCriteriaMapper matchCriteriaMapper;
     private IMatchingService matchingService;
     private IMatchingAlgorithmSearchLogger searchLogger;
+    private ISearchTrackingEventPublisher searchTrackingEventPublisher;
     private ISearchService searchService;
 
-    private int countReadRowCount;
     private List<MatchResult> scoredRows;
     private bool rankInReverseOrder;
 
@@ -38,7 +38,6 @@ public class SearchServiceTests
     public void SetUp()
     {
         fixture = new Fixture();
-        countReadRowCount = 0;
         scoredRows = new List<MatchResult>();
         rankInReverseOrder = false;
 
@@ -47,6 +46,7 @@ public class SearchServiceTests
 
         matchingService = Substitute.For<IMatchingService>();
         searchLogger = Substitute.For<IMatchingAlgorithmSearchLogger>();
+        searchTrackingEventPublisher = Substitute.For<ISearchTrackingEventPublisher>();
 
         var scoringService = Substitute.For<IMatchScoringService>();
         scoringService.StreamScoring(default).ReturnsForAnyArgs(call => ScoreLikeTheRealService(call.Arg<StreamingMatchResultsScoringRequest>()));
@@ -56,7 +56,7 @@ public class SearchServiceTests
             scoringService,
             matchingService,
             searchLogger,
-            Substitute.For<ISearchTrackingEventPublisher>());
+            searchTrackingEventPublisher);
     }
 
     [TestCase(false)]
@@ -108,18 +108,6 @@ public class SearchServiceTests
     }
 
     [Test]
-    public async Task Search_MatchStreamReadTwice_EachReadHasEachDonorOnce()
-    {
-        var donorId = fixture.Create<int>();
-        GivenSubSearchRows(new[] { BuildRow(donorId) }, new[] { BuildRow(donorId) });
-
-        await searchService.Search(new SearchRequestBuilder().Build(), null);
-
-        countReadRowCount.Should().Be(1);
-        scoredRows.Should().ContainSingle().Which.DonorId.Should().Be(donorId);
-    }
-
-    [Test]
     public async Task Search_DonorFoundAgainWithOtherHla_ScoresBothRows()
     {
         var donorId = fixture.Create<int>();
@@ -158,17 +146,38 @@ public class SearchServiceTests
     }
 
     [Test]
-    public async Task Search_SearchSplit_LogsDuplicateRowCountForEachReadOfMatchStream()
+    public async Task Search_SearchSplit_LogsDuplicateRowCountOnce()
     {
         var donorId = fixture.Create<int>();
         GivenSubSearchRows(new[] { BuildRow(donorId) }, new[] { BuildRow(donorId) });
 
         await searchService.Search(new SearchRequestBuilder().Build(), null);
 
-        searchLogger.Received(2).SendTrace(
+        searchLogger.Received(1).SendTrace(
             Arg.Is<string>(message => message.StartsWith("Removed 1 duplicate rows")),
             Arg.Any<LogLevel>(),
             Arg.Any<Dictionary<string, string>>());
+    }
+
+    [Test]
+    public async Task Search_SearchSplit_RunsEachSubSearchOnce()
+    {
+        GivenSubSearchRows(new[] { BuildRow(fixture.Create<int>()) }, new[] { BuildRow(fixture.Create<int>()) });
+
+        await searchService.Search(new SearchRequestBuilder().Build(), null);
+
+        matchingService.ReceivedWithAnyArgs(2).GetMatches(default, default);
+    }
+
+    [Test]
+    public async Task Search_SearchSplit_SendsMatchingStartedAndEndedOnce()
+    {
+        GivenSubSearchRows(new[] { BuildRow(fixture.Create<int>()) }, new[] { BuildRow(fixture.Create<int>()) });
+
+        await searchService.Search(new SearchRequestBuilder().Build(), null);
+
+        await searchTrackingEventPublisher.Received(1).ProcessCoreMatchingStarted();
+        await searchTrackingEventPublisher.Received(1).ProcessCoreMatchingEnded();
     }
 
     [Test]
@@ -197,23 +206,22 @@ public class SearchServiceTests
     }
 
     /// <summary>
-    /// Call k of GetMatches returns the rows of sub-search (k mod n), so the match stream can be read more than once.
+    /// Call k of GetMatches returns the rows of sub-search k. A call after the last sub-search fails the test,
+    /// so the test also fails if the match stream is read a second time.
     /// </summary>
     private void GivenSubSearchRows(params MatchResult[][] rowsPerSubSearch)
     {
         var callCount = 0;
         matchingService.GetMatches(default, default).ReturnsForAnyArgs(_ =>
-            rowsPerSubSearch[callCount++ % rowsPerSubSearch.Length].ToAsyncEnumerable());
+            rowsPerSubSearch[callCount++].ToAsyncEnumerable());
     }
 
     /// <summary>
-    /// Reads the match stream as the real scoring service does: a count, then a full read that scores each row.
+    /// Reads the match stream once and scores each row, as the real scoring service does.
     /// The ranking keeps the read order, or reverses it when <see cref="rankInReverseOrder"/> is set.
     /// </summary>
     private async Task<IEnumerable<MatchAndScoreResult>> ScoreLikeTheRealService(StreamingMatchResultsScoringRequest request)
     {
-        countReadRowCount = await request.MatchResults.CountAsync();
-
         await foreach (var row in request.MatchResults)
         {
             scoredRows.Add(row);

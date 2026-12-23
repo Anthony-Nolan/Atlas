@@ -90,8 +90,8 @@ namespace Atlas.MatchingAlgorithm.Services.Search
             // A later row of a donor with the same HLA as its previous row gets the same scores, so it is dropped here, before scoring.
             // A later row with other HLA (the donor was updated between two sub-searches) is kept, and its HLA replaces the stored one.
             // The ranking and DistinctBy in Search then choose between the rows of that donor.
-            // The dictionary holds a fingerprint of the HLA, not the HLA object: a read that only counts the rows does not keep them in memory.
-            // Made inside the iterator, so each read of the stream starts empty: the scoring service can read the stream more than once.
+            // The dictionary holds a fingerprint of the HLA, not the HLA object.
+            // So it does not keep the HLA in memory when the reader of the stream does not keep the rows.
             // One sub-search returns each donor once, so a search that is not split has no duplicate rows, and does not do this check.
             var removeDuplicateRows = splitSearch.Count > 1;
             var hlaFingerprintByDonorId = new Dictionary<int, long>();

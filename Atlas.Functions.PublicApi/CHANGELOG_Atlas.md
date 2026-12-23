@@ -45,6 +45,9 @@ Feature flags permit greater control over the release of new features (see this 
   * **Deployment step:** before you release this version, read the switch and the share of each other environment. Where the switch is not set, or the share is below `100`, some or all searches are computed live now. After this release, all of them use precomputed sets, unless the switch is set to `false`.
   * **Deployment step:** remove the value of `USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE` from your release when you stop releasing earlier versions. This version does not declare the variable: Terraform ignores a `TF_VAR_` environment variable for it, and gives a warning for a value in a `.tfvars` file, but stops with an error for a value given with `-var`. Earlier versions still use it: where the switch is `true`, an earlier version released without it gets the default `0`, so all its searches are computed live.
 
+#### Matching Algorithm
+* BF: A search with scoring ran all of matching two times. The first run only counted the matching results. The second run gave the rows to score. Now matching runs once, for original and repeat searches. The search results do not change. Each attempt of a search now sends `MatchingAlgorithmCoreMatchingStarted` and `MatchingAlgorithmCoreMatchingEnded` once. A split search logs the trace with the number of duplicate rows removed once. In Search Tracking, `AlgorithmCore_Matching_StartTimeUtc` now has the start of the only run of matching. Before, it had the start of the second run.
+
 ### 4.2.0
 
 #### Search Results
