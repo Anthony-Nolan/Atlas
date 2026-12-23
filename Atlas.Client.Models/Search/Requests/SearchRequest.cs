@@ -67,10 +67,9 @@ namespace Atlas.Client.Models.Search.Requests
         /// Controls whether match prediction reads precomputed donor genotype sets, instead of imputing each donor live.
         /// When <c>true</c>, precomputed genotype sets are used for this search. When <c>false</c>, every donor is imputed live.
         /// A value set here is always kept: it ignores the function app's switch
-        /// (<c>AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets</c>) and share
-        /// (<c>AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage</c>).
-        /// When <c>null</c> (default), the Atlas Public API chooses the value from the switch and the share, once, when it
-        /// accepts the search. A search that does not pass through the Atlas Public API, with an empty value, is imputed live.
+        /// (<c>AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets</c>).
+        /// When <c>null</c> (default), the Atlas Public API sets it to the value of the switch, once, when it accepts the
+        /// search. A search that does not pass through the Atlas Public API, with an empty value, is imputed live.
         /// </summary>
         public bool? UsePrecomputedGenotypeSets { get; set; }
     }

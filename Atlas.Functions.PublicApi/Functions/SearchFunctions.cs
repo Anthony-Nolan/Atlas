@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -31,9 +30,7 @@ namespace Atlas.Functions.PublicApi.Functions
         private readonly IMatchPredictionValidator matchPredictionValidator;
         private readonly bool defaultParallelMatchPrediction;
         private readonly bool defaultUsePrecomputedGenotypeSets;
-        private readonly int usePrecomputedGenotypeSetsRequestPercentage;
         private readonly IAtlasLogger logger;
-        private readonly Func<int, int> nextRandom;
 
         public SearchFunctions(
             ISearchDispatcher searchDispatcher,
@@ -41,30 +38,13 @@ namespace Atlas.Functions.PublicApi.Functions
             IMatchPredictionValidator matchPredictionValidator,
             IOptions<SearchFunctionSettings> searchFunctionSettings,
             IAtlasLogger logger)
-            : this(searchDispatcher, repeatSearchDispatcher, matchPredictionValidator, searchFunctionSettings, logger, Random.Shared.Next)
-        {
-        }
-
-        /// <param name="nextRandom">
-        /// Returns a number from 0 to the given maximum, not including the maximum. Tests pass a fixed number, to check
-        /// a share between 1 and 99.
-        /// </param>
-        internal SearchFunctions(
-            ISearchDispatcher searchDispatcher,
-            IRepeatSearchDispatcher repeatSearchDispatcher,
-            IMatchPredictionValidator matchPredictionValidator,
-            IOptions<SearchFunctionSettings> searchFunctionSettings,
-            IAtlasLogger logger,
-            Func<int, int> nextRandom)
         {
             this.searchDispatcher = searchDispatcher;
             this.repeatSearchDispatcher = repeatSearchDispatcher;
             this.matchPredictionValidator = matchPredictionValidator;
             defaultParallelMatchPrediction = searchFunctionSettings.Value.DefaultParallelMatchPrediction;
             defaultUsePrecomputedGenotypeSets = searchFunctionSettings.Value.DefaultUsePrecomputedGenotypeSets;
-            usePrecomputedGenotypeSetsRequestPercentage = Math.Clamp(searchFunctionSettings.Value.UsePrecomputedGenotypeSetsRequestPercentage, 0, 100);
             this.logger = logger;
-            this.nextRandom = nextRandom;
         }
 
         [Function(nameof(Search))]
@@ -146,13 +126,11 @@ namespace Atlas.Functions.PublicApi.Functions
 
         /// <summary>
         /// Resolves <see cref="SearchRequest.UsePrecomputedGenotypeSets"/> once for the search. A value named on the
-        /// request is kept, in either direction. An empty value is chosen from the switch
-        /// (<see cref="SearchFunctionSettings.DefaultUsePrecomputedGenotypeSets"/>) and the share
-        /// (<see cref="SearchFunctionSettings.UsePrecomputedGenotypeSetsRequestPercentage"/>): when the switch is off, or
-        /// the share is 0, the search calculates live.
+        /// request is kept, in either direction. An empty value takes the switch,
+        /// <see cref="SearchFunctionSettings.DefaultUsePrecomputedGenotypeSets"/>: when it is off, the search calculates live.
         /// </summary>
         /// <remarks>
-        /// Match prediction uses the resolved value and does not decide again, so a change of the settings affects new
+        /// Match prediction uses the resolved value and does not decide again, so a change of the switch affects new
         /// searches only.
         /// </remarks>
         private UsePrecomputedGenotypeSetsSource ResolveUsePrecomputedGenotypeSets(SearchRequest searchRequest)
@@ -162,9 +140,7 @@ namespace Atlas.Functions.PublicApi.Functions
                 return UsePrecomputedGenotypeSetsSource.Request;
             }
 
-            searchRequest.UsePrecomputedGenotypeSets =
-                defaultUsePrecomputedGenotypeSets
-                && nextRandom(100) < usePrecomputedGenotypeSetsRequestPercentage;
+            searchRequest.UsePrecomputedGenotypeSets = defaultUsePrecomputedGenotypeSets;
             return UsePrecomputedGenotypeSetsSource.FeatureFlag;
         }
 
