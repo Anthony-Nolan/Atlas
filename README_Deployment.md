@@ -135,6 +135,41 @@ https://docs.microsoft.com/en-us/azure/devops/pipelines/agents/hosted?view=azure
 Note that they change *weekly*, so to enable IP whitelisting of functions
 would require a manual weekly update of the `IP_RESTRICTION_SETTINGS` variable, to ensure Azure Devops remains whitelisted.
 
+### Service connections
+
+Each stage of the release signs in to Azure through the service connection named in its `AzureSubscriptionName` variable.
+Terraform signs in through "Atlas Terraform WIF" (see [Terraform authentication](#terraform-authentication)). All the Azure
+connections use workload identity federation, so they hold no secret.
+
+| Service connection | Used by |
+| --- | --- |
+| Atlas Dev WIF | Release stage DEV, the "Atlas Key Vault - DEV" variable group, and the "[DEV-ATLAS] Atlas E2E Tests" pipeline |
+| Atlas Uat WIF | Release stages UAT and WMDA UAT, and the "[UAT-ATLAS] Atlas E2E Tests" and "[WMDA-UAT-ATLAS] Atlas E2E Tests" pipelines |
+| Atlas Live WIF | Release stages LIVE and WMDA LIVE |
+| Atlas Terraform WIF | The "Atlas - Plan Terraform" and "Atlas - Apply Terraform" task groups (version 3) |
+| AN Container Registry-Atlas | The "Atlas Build" pipeline, which pushes the Docker images |
+
+Access to them is limited so that a new pipeline, or a YAML change on a feature branch, cannot reach UAT or LIVE:
+- No connection grants access to all pipelines. Under the connection's Security > Pipeline permissions, only the YAML
+  pipelines in the table are authorised. A new YAML pipeline that needs a connection waits for permission on its first
+  run, and a project administrator can grant it there.
+- Atlas Uat WIF has a "Branch control" check (the connection's Approvals and checks), which allows only `refs/heads/main`
+  and `refs/heads/release/*`, the branches of the E2E tests in Atlas.Auto.Tests. A run from any other branch fails the
+  check, so run E2E tests from a feature branch against DEV. No YAML pipeline is authorised on Atlas Live WIF, so it needs no
+  check.
+- The release ignores both of these, because Azure DevOps evaluates pipeline permissions and checks only for YAML runs.
+  So the release checks the branch itself: the first job of the UAT, LIVE, WMDA UAT and WMDA LIVE stages, "Check release
+  branch", runs the "Atlas - Check release branch" task group, which fails unless the build comes from `master`, `rc/*` or
+  `hotfix/*`. The "Deploy" job runs only if it succeeds. The check is a job of its own because most tasks of the "Deploy"
+  job run even after an earlier task has failed. Stage artifact filters would not do the same: they apply only to
+  automatic deployments, and these stages are deployed manually.
+- Because the connections are not open to all pipelines, each release task that uses one logs a warning: "Classic
+  pipeline 1 is using service connection ... Classic pipelines have access to service connections by default and do not
+  support pipeline-level authorization control." This is expected, and the task still runs.
+
+Anyone who can edit the release definition can remove the "Check release branch" job, so it guards against mistakes, not
+against a project administrator.
+
 ### Terraform Configuration
 
 - You will also need to register any relevant resource providers. See notes in `.\terraform\main.tf`.
@@ -456,7 +491,8 @@ This section details how to set up for such a case.
 - A new terraform workspace should be created for each environment
 - New release stages can be created within one Azure Devops release pipeline. This can be useful for ensuring the same build artifacts that were
 tested in a test environment are deployed to live
-- New service connections will need to be set up in Azure Devops for each resource group
+- New service connections will need to be set up in Azure Devops for each resource group. Limit each one, and add the
+  release stage's "Check release branch" job, as described in [Service connections](#service-connections)
 
 ## Releasing the donor genotype precomputation (Data Refresh stage 65)
 
