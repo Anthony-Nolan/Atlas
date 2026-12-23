@@ -16,7 +16,7 @@ namespace Atlas.Functions.PublicApi.Settings
         /// (the default), every such search uses the stored sets. When <c>false</c>, every such search calculates live.
         /// </summary>
         /// <remarks>
-        /// This is the kill switch of the precomputed path. Keep it <c>false</c> in an installation that does not
+        /// This is the kill switch of the precomputed path. Set it to <c>false</c> in an installation that does not
         /// precompute donor genotype sets (<c>DonorGenotypePrecomputation:Enabled</c> is <c>false</c>).
         /// It is read when a search is accepted, so a change affects new searches only: a running search keeps its method.
         /// </remarks>
