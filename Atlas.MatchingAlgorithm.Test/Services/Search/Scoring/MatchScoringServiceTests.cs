@@ -27,7 +27,9 @@ using Atlas.MatchingAlgorithm.ApplicationInsights.ContextAwareLogging;
 using Atlas.MatchingAlgorithm.Services.Search;
 using Atlas.MatchingAlgorithm.Services.Search.Scoring.AntigenMatching;
 using Atlas.Client.Models.Common.Results;
+using Atlas.Client.Models.Common.Requests;
 using Atlas.MatchingAlgorithm.Test.TestHelpers.Builders.SearchRequests;
+using AutoFixture;
 
 namespace Atlas.MatchingAlgorithm.Test.Services.Search.Scoring
 {
@@ -45,9 +47,15 @@ namespace Atlas.MatchingAlgorithm.Test.Services.Search.Scoring
 
         private IMatchScoringService scoringService;
 
+        private Fixture fixture;
+        private int readCount;
+
         [SetUp]
         public void SetUp()
         {
+            fixture = new Fixture();
+            readCount = 0;
+
             scoringMetadataService = Substitute.For<IHlaScoringMetadataService>();
             gradingService = Substitute.For<IGradingService>();
             confidenceService = Substitute.For<IConfidenceService>();
@@ -501,6 +509,88 @@ namespace Atlas.MatchingAlgorithm.Test.Services.Search.Scoring
             foreach (var result in results.Select(r => r.ScoreResult))
             {
                 result.AggregateScoreDetails.Should().NotBeNull();
+            }
+        }
+
+        [Test]
+        public async Task StreamScoring_ScoreAllLoci_ReadsMatchResultsOnce()
+        {
+            var request = BuildStreamingRequest(ScoringCriteriaBuilder.ScoreAllLoci.Build(), BuildMatchResults());
+
+            await scoringService.StreamScoring(request);
+
+            readCount.Should().Be(1);
+        }
+
+        [Test]
+        public async Task StreamScoring_ScoreNoLoci_ReadsMatchResultsOnce()
+        {
+            var request = BuildStreamingRequest(ScoringCriteriaBuilder.New.Build(), BuildMatchResults());
+
+            await scoringService.StreamScoring(request);
+
+            readCount.Should().Be(1);
+        }
+
+        [Test]
+        public async Task StreamScoring_ScoreAllLoci_ReturnsOneScoredResultForEachMatchResult()
+        {
+            var matchResults = BuildMatchResults();
+            var request = BuildStreamingRequest(ScoringCriteriaBuilder.ScoreAllLoci.Build(), matchResults);
+
+            var results = (await scoringService.StreamScoring(request)).ToList();
+
+            results.Select(r => r.MatchResult).Should().Equal(matchResults);
+            results.Select(r => r.ScoreResult).Should().NotContainNulls();
+        }
+
+        [Test]
+        public async Task StreamScoring_WithMatchResults_SendsScoringEndedOnce()
+        {
+            var request = BuildStreamingRequest(ScoringCriteriaBuilder.ScoreAllLoci.Build(), BuildMatchResults());
+
+            await scoringService.StreamScoring(request);
+
+            await searchTrackingEventPublisher.Received(1).ProcessCoreScoringAllDonorsEnded();
+        }
+
+        [Test]
+        public async Task StreamScoring_NoMatchResults_DoesNotSendScoringEnded()
+        {
+            var request = BuildStreamingRequest(ScoringCriteriaBuilder.ScoreAllLoci.Build(), new List<MatchResult>());
+
+            await scoringService.StreamScoring(request);
+
+            await searchTrackingEventPublisher.DidNotReceive().ProcessCoreScoringAllDonorsEnded();
+        }
+
+        private List<MatchResult> BuildMatchResults()
+        {
+            return fixture.CreateMany<int>(3).Select(donorId => new MatchResultBuilder().WithDonorId(donorId).Build()).ToList();
+        }
+
+        private StreamingMatchResultsScoringRequest BuildStreamingRequest(ScoringCriteria scoringCriteria, IEnumerable<MatchResult> matchResults)
+        {
+            return new StreamingMatchResultsScoringRequest
+            {
+                PatientHla = new PhenotypeInfo<string>().ToPhenotypeInfoTransfer(),
+                ScoringCriteria = scoringCriteria,
+                MatchResults = ReadCountingStream(matchResults)
+            };
+        }
+
+        /// <summary>
+        /// Adds 1 to <see cref="readCount"/> each time a reader starts to read the stream.
+        /// The real match stream runs all of matching again each time a reader starts to read it.
+        /// </summary>
+        private async IAsyncEnumerable<MatchResult> ReadCountingStream(IEnumerable<MatchResult> matchResults)
+        {
+            readCount++;
+            await Task.Yield();
+
+            foreach (var matchResult in matchResults)
+            {
+                yield return matchResult;
             }
         }
     }

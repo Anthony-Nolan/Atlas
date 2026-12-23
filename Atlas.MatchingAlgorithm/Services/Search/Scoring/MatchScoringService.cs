@@ -105,9 +105,10 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
             else
             {
                 var patientScoringMetadata = await GetHlaScoringMetadata(request.PatientHla.ToPhenotypeInfo(), request.ScoringCriteria.LociToScore);
-                var matchResultsCount = await request.MatchResults.CountAsync();
+                var matchResultsCount = 0;
                 await foreach (var matchResult in request.MatchResults)
                 {
+                    matchResultsCount++;
                     await searchTrackingEventPublisher.ProcessCoreScoringOneDonorStarted();
 
                     yield return new MatchAndScoreResult
