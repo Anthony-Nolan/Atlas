@@ -47,26 +47,14 @@ namespace Atlas.Functions.PublicApi.Test.Functions
                 .Returns(new ValidationResult());
         }
 
-        private SearchFunctions BuildFunctions(bool defaultParallelMatchPrediction, Func<int, int>? nextRandom = null)
-        {
-            var settings = Options.Create(new SearchFunctionSettings { DefaultParallelMatchPrediction = defaultParallelMatchPrediction });
+        private SearchFunctions BuildFunctions(bool defaultParallelMatchPrediction) =>
+            BuildFunctions(new SearchFunctionSettings { DefaultParallelMatchPrediction = defaultParallelMatchPrediction });
 
-            return new SearchFunctions(
-                searchDispatcher, repeatSearchDispatcher, matchPredictionValidator, settings, logger, nextRandom ?? Random.Shared.Next);
-        }
+        private SearchFunctions BuildPrecomputeFunctions(bool defaultUsePrecomputedGenotypeSets) =>
+            BuildFunctions(new SearchFunctionSettings { DefaultUsePrecomputedGenotypeSets = defaultUsePrecomputedGenotypeSets });
 
-        private SearchFunctions BuildPrecomputeFunctions(bool defaultUsePrecomputedGenotypeSets, int requestPercentage, int? randomNumber = null)
-        {
-            var settings = new SearchFunctionSettings
-            {
-                DefaultUsePrecomputedGenotypeSets = defaultUsePrecomputedGenotypeSets,
-                UsePrecomputedGenotypeSetsRequestPercentage = requestPercentage
-            };
-
-            return randomNumber == null
-                ? new SearchFunctions(searchDispatcher, repeatSearchDispatcher, matchPredictionValidator, Options.Create(settings), logger)
-                : new SearchFunctions(searchDispatcher, repeatSearchDispatcher, matchPredictionValidator, Options.Create(settings), logger, _ => randomNumber.Value);
-        }
+        private SearchFunctions BuildFunctions(SearchFunctionSettings settings) =>
+            new(searchDispatcher, repeatSearchDispatcher, matchPredictionValidator, Options.Create(settings), logger);
 
         #region Search - explicit request value is honoured
 
@@ -114,26 +102,6 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             await functions.Search(RequestBuilders.ValidSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
 
             await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == true));
-        }
-
-        [TestCase(true)]
-        [TestCase(false)]
-        public async Task Search_WhenParallelMatchPredictionNull_ChoosesThePathWithoutARandomNumber(bool defaultParallelMatchPrediction)
-        {
-            var randomNumbersDrawn = 0;
-            var functions = BuildFunctions(defaultParallelMatchPrediction, _ =>
-            {
-                randomNumbersDrawn++;
-                return 0;
-            });
-            // The precomputed genotype sets value is set, so that choice draws no number.
-            var request = RequestBuilders.ValidSearchRequest(parallelMatchPrediction: null, usePrecomputedGenotypeSets: false);
-
-            await functions.Search(request.ToHttpRequest());
-
-            await searchDispatcher.Received(1)
-                .DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == defaultParallelMatchPrediction));
-            randomNumbersDrawn.Should().Be(0);
         }
 
         #endregion
@@ -188,47 +156,26 @@ namespace Atlas.Functions.PublicApi.Test.Functions
                 .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == true));
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public async Task RepeatSearch_WhenParallelMatchPredictionNull_ChoosesThePathWithoutARandomNumber(bool defaultParallelMatchPrediction)
-        {
-            var randomNumbersDrawn = 0;
-            var functions = BuildFunctions(defaultParallelMatchPrediction, _ =>
-            {
-                randomNumbersDrawn++;
-                return 0;
-            });
-            // The precomputed genotype sets value is set, so that choice draws no number.
-            var request = RequestBuilders.ValidRepeatSearchRequest(parallelMatchPrediction: null, usePrecomputedGenotypeSets: false);
-
-            await functions.RepeatSearch(request.ToHttpRequest());
-
-            await repeatSearchDispatcher.Received(1)
-                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == defaultParallelMatchPrediction));
-            randomNumbersDrawn.Should().Be(0);
-        }
-
         #endregion
 
         #region Precomputed genotype sets - chosen once, when the search is accepted
 
         [Test]
-        public void Settings_ByDefault_AreOff()
+        public async Task Search_WithDefaultSettings_AndUsePrecomputedGenotypeSetsEmpty_UsesTheStoredSets()
         {
-            var settings = new SearchFunctionSettings();
+            var functions = BuildFunctions(new SearchFunctionSettings());
 
-            settings.DefaultUsePrecomputedGenotypeSets.Should().BeFalse();
-            settings.UsePrecomputedGenotypeSetsRequestPercentage.Should().Be(0);
+            await functions.Search(RequestBuilders.ValidSearchRequest(usePrecomputedGenotypeSets: null).ToHttpRequest());
+
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.UsePrecomputedGenotypeSets == true));
         }
 
-        [TestCase(true, false, 0)]
-        [TestCase(false, true, 100)]
-        public async Task Search_WhenUsePrecomputedGenotypeSetsIsSet_KeepsItAndIgnoresTheSettings(
-            bool requestValue,
-            bool defaultUsePrecomputedGenotypeSets,
-            int requestPercentage)
+        [Test]
+        public async Task Search_WhenUsePrecomputedGenotypeSetsIsSet_KeepsItAndIgnoresTheSwitch(
+            [Values] bool requestValue,
+            [Values] bool defaultUsePrecomputedGenotypeSets)
         {
-            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets, requestPercentage);
+            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets);
 
             await functions.Search(RequestBuilders.ValidSearchRequest(usePrecomputedGenotypeSets: requestValue).ToHttpRequest());
 
@@ -236,48 +183,22 @@ namespace Atlas.Functions.PublicApi.Test.Functions
             loggedProps["UsePrecomputedGenotypeSetsSource"].Should().Be("Request");
         }
 
-        [TestCase(false, 100, false)]
-        [TestCase(true, 0, false)]
-        [TestCase(true, 100, true)]
-        [TestCase(true, 150, true)]
-        [TestCase(true, -5, false)]
-        public async Task Search_WhenUsePrecomputedGenotypeSetsIsEmpty_ChoosesItFromTheSwitchAndTheShare(
-            bool defaultUsePrecomputedGenotypeSets,
-            int requestPercentage,
-            bool expected)
+        [Test]
+        public async Task Search_WhenUsePrecomputedGenotypeSetsIsEmpty_TakesTheSwitch([Values] bool defaultUsePrecomputedGenotypeSets)
         {
-            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets, requestPercentage);
+            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets);
 
             await functions.Search(RequestBuilders.ValidSearchRequest(usePrecomputedGenotypeSets: null).ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.UsePrecomputedGenotypeSets == expected));
+            await searchDispatcher.Received(1)
+                .DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.UsePrecomputedGenotypeSets == defaultUsePrecomputedGenotypeSets));
             loggedProps["UsePrecomputedGenotypeSetsSource"].Should().Be("FeatureFlag");
-        }
-
-        // The share is the percentage of searches with a random number (0-99) below it.
-        [TestCase(1, 0, true)]
-        [TestCase(1, 1, false)]
-        [TestCase(1, 99, false)]
-        [TestCase(50, 49, true)]
-        [TestCase(50, 50, false)]
-        [TestCase(99, 98, true)]
-        [TestCase(99, 99, false)]
-        public async Task Search_WhenUsePrecomputedGenotypeSetsIsEmpty_AndTheShareIsBetween1And99_UsesTheStoredSetsBelowTheShare(
-            int requestPercentage,
-            int randomNumber,
-            bool expected)
-        {
-            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets: true, requestPercentage, randomNumber);
-
-            await functions.Search(RequestBuilders.ValidSearchRequest(usePrecomputedGenotypeSets: null).ToHttpRequest());
-
-            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.UsePrecomputedGenotypeSets == expected));
         }
 
         [Test]
         public async Task Search_SendsOneEventWithTheChoiceAndTheSearchId()
         {
-            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets: true, requestPercentage: 100);
+            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets: true);
 
             await functions.Search(RequestBuilders.ValidSearchRequest().ToHttpRequest());
 
@@ -295,7 +216,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
         public async Task Search_WhenTheEventFails_StillDispatchesAndReturnsTheSearchId()
         {
             logger.WhenForAnyArgs(l => l.SendEvent(default)).Do(_ => throw new Exception("app insights is down"));
-            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets: true, requestPercentage: 100);
+            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets: true);
 
             var result = await functions.Search(RequestBuilders.ValidSearchRequest().ToHttpRequest());
 
@@ -305,9 +226,9 @@ namespace Atlas.Functions.PublicApi.Test.Functions
         }
 
         [Test]
-        public async Task RepeatSearch_WhenUsePrecomputedGenotypeSetsIsEmpty_ChoosesItAgainFromTheSettings()
+        public async Task RepeatSearch_WhenUsePrecomputedGenotypeSetsIsEmpty_ChoosesItAgainFromTheSwitch()
         {
-            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets: true, requestPercentage: 100);
+            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets: true);
             var request = RequestBuilders.ValidRepeatSearchRequest(usePrecomputedGenotypeSets: null);
 
             await functions.RepeatSearch(request.ToHttpRequest());
@@ -322,7 +243,7 @@ namespace Atlas.Functions.PublicApi.Test.Functions
         [Test]
         public async Task RepeatSearch_WhenUsePrecomputedGenotypeSetsIsSet_KeepsIt()
         {
-            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets: true, requestPercentage: 100);
+            var functions = BuildPrecomputeFunctions(defaultUsePrecomputedGenotypeSets: true);
 
             await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(usePrecomputedGenotypeSets: false).ToHttpRequest());
 

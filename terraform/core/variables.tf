@@ -594,11 +594,11 @@ variable "MATCHING_DEBUG_ALLOW_PRECOMPUTE_WRITES" {
 variable "MATCHING_DONOR_GENOTYPE_PRECOMPUTATION_ENABLED" {
   type        = bool
   default     = true
-  description = "Turns donor genotype set precomputation on or off for the installation: Data Refresh stage 65 and the precomputation of imported donors. Set it to false in an installation that does not use match prediction. Where it is false, searches must not use precomputed sets: DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS must be false, or USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE must be 0. A change does not delete stored sets; the next data refresh removes them."
+  description = "Turns donor genotype set precomputation on or off for the installation: Data Refresh stage 65 and the precomputation of imported donors. Set it to false in an installation that does not use match prediction. Where it is false, searches must not use precomputed sets: DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS (true by default) must be set to false. A change does not delete stored sets; the next data refresh removes them."
 
   validation {
-    condition     = var.MATCHING_DONOR_GENOTYPE_PRECOMPUTATION_ENABLED || !var.DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS || var.USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE <= 0
-    error_message = "When MATCHING_DONOR_GENOTYPE_PRECOMPUTATION_ENABLED is false, DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS must be false or USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE must be 0."
+    condition     = var.MATCHING_DONOR_GENOTYPE_PRECOMPUTATION_ENABLED || !var.DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS
+    error_message = "When MATCHING_DONOR_GENOTYPE_PRECOMPUTATION_ENABLED is false, DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS must be false."
   }
 }
 
@@ -806,19 +806,8 @@ variable "DEFAULT_PARALLEL_MATCH_PREDICTION" {
 
 variable "DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS" {
   type        = bool
-  default     = false
-  description = "The switch for precomputed donor genotype sets in match prediction, read by the Atlas Public API when it accepts a search. When false, every search is computed live. When true, USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE of searches use the stored sets. A change affects new searches only. A search request that sets UsePrecomputedGenotypeSets (QA only) keeps its value."
-}
-
-variable "USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE" {
-  type        = number
-  default     = 0
-  description = "The share (0-100) of searches that use precomputed donor genotype sets while DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS is true. The rest are computed live. No effect when the switch is false. Defaults to 0, which is also off."
-
-  validation {
-    condition     = var.USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE >= 0 && var.USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE <= 100
-    error_message = "USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE must be between 0 and 100."
-  }
+  default     = true
+  description = "The switch for precomputed donor genotype sets in match prediction, read by the Atlas Public API when it accepts a search. When true, searches use the stored sets. When false (the kill switch), every search is computed live. It must be false where MATCHING_DONOR_GENOTYPE_PRECOMPUTATION_ENABLED is false. A change affects new searches only. A search request that sets UsePrecomputedGenotypeSets (QA only) keeps its value."
 }
 
 variable "STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_BATCHSIZE" {

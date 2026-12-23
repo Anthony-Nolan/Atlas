@@ -164,7 +164,7 @@ namespace Atlas.MatchPrediction.ExternalInterface.Models.MatchProbability
         /// <summary>
         /// Whether match prediction reads precomputed genotype sets: <c>true</c> is stored, <c>false</c> or <c>null</c>
         /// is live. For a search, the Atlas Public API sets it once, when it accepts the search, from the request or from
-        /// its switch and share; match prediction does not decide it again.
+        /// its switch; match prediction does not decide it again.
         /// </summary>
         public bool? UsePrecomputedGenotypeSets { get; set; }
     }

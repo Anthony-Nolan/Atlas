@@ -12,22 +12,14 @@ namespace Atlas.Functions.PublicApi.Settings
 
         /// <summary>
         /// The switch for precomputed donor genotype sets in match prediction (ATL-535). It applies only to requests that
-        /// leave <c>UsePrecomputedGenotypeSets</c> empty; a request that sets the value is always kept. When <c>false</c>
-        /// (the default), every such search calculates live. When <c>true</c>,
-        /// <see cref="UsePrecomputedGenotypeSetsRequestPercentage"/> of such searches use the stored sets.
+        /// leave <c>UsePrecomputedGenotypeSets</c> empty; a request that sets the value is always kept. When <c>true</c>
+        /// (the default), every such search uses the stored sets. When <c>false</c>, every such search calculates live.
         /// </summary>
         /// <remarks>
-        /// With <see cref="UsePrecomputedGenotypeSetsRequestPercentage"/>, this is the kill switch of the precomputed path.
+        /// This is the kill switch of the precomputed path. Set it to <c>false</c> in an installation that does not
+        /// precompute donor genotype sets (<c>DonorGenotypePrecomputation:Enabled</c> is <c>false</c>).
         /// It is read when a search is accepted, so a change affects new searches only: a running search keeps its method.
         /// </remarks>
-        public bool DefaultUsePrecomputedGenotypeSets { get; set; }
-
-        /// <summary>
-        /// The share (0-100) of searches that use precomputed donor genotype sets, when
-        /// <see cref="DefaultUsePrecomputedGenotypeSets"/> is <c>true</c> and the request leaves
-        /// <c>UsePrecomputedGenotypeSets</c> empty. The rest calculate live. Defaults to <c>0</c>, so a share of 0 is also
-        /// off. Values outside 0-100 are clamped.
-        /// </summary>
-        public int UsePrecomputedGenotypeSetsRequestPercentage { get; set; }
+        public bool DefaultUsePrecomputedGenotypeSets { get; set; } = true;
     }
 }

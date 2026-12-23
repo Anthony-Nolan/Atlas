@@ -317,20 +317,19 @@ space: the sets that are not stored are the smallest ones.
 ### Switching it on and off
 The Atlas Public API (`Atlas.Functions.PublicApi`) chooses the method once for each search, when it accepts the
 search (ATL-535). It writes the choice to `SearchRequest.UsePrecomputedGenotypeSets`. Match prediction (both the
-sequential and the parallel path) only reads that value, and has no setting of its own. Two Public API settings choose
-the value:
-- `AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets` - the switch. `false` by default.
-- `AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage` - the share of searches (0-100) that use
-  precomputed sets while the switch is on. `0` by default. Values outside 0-100 are clamped.
+sequential and the parallel path) only reads that value, and has no setting of its own. One Public API setting, the
+switch `AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets`, gives the value. It is `true` by default.
 
-| Switch | Share | Search with `UsePrecomputedGenotypeSets` null | `true` | `false` |
-|---|---|---|---|---|
-| `false` (default) | any | live | precomputed | live |
-| `true` | `0` (default) | live | precomputed | live |
-| `true` | N | precomputed for about N % of searches, live for the rest | precomputed | live |
+| Switch | Search with `UsePrecomputedGenotypeSets` null | `true` | `false` |
+|---|---|---|---|
+| `true` (default) | precomputed | precomputed | live |
+| `false` | live | precomputed | live |
 
-- To stop the precomputed path, set the switch to `false` or the share to `0`. This affects new searches only: a
+- The switch is the kill switch of the precomputed path: set it to `false` to stop it. This affects new searches only: a
   search that is already running keeps its method until it ends.
+- In an installation that does not precompute donor genotype sets (see
+  [Turning the precomputation off](README_MatchingAlgorithm.md#turning-the-precomputation-off)), the switch must be
+  `false`. Terraform checks this.
 - A value that the request names is always kept, in either direction. It is meant for QA tests: production clients
   leave it empty. The `Precomputed genotype sets method chosen` event (below) shows when a client names it.
 - A repeat search is a new search for the Public API: its method is chosen again, and does not have to be the method of
@@ -421,7 +420,7 @@ end of the batch and of the search. Its lock timeout keeps that delay short. Gua
 The Public API sends one event for each search and repeat search, `Precomputed genotype sets method chosen`.
 - Properties: `SearchRequestId`, `RepeatSearchRequestId` (empty for a search), `UsePrecomputedGenotypeSets` (the
   chosen value), and `UsePrecomputedGenotypeSetsSource` (`Request` when the request named the value, `FeatureFlag`
-  when the switch and the share chose it).
+  when the switch gave it).
 
 Each donor batch sends one Application Insights event, `Precomputed genotype sets used`.
 - Properties: `SearchRequestId`, `AllowedLociKey`, `UsePrecomputedGenotypeSets` (the value on the request),
@@ -501,8 +500,8 @@ SQL can show which stored rows exist, and their key, frequency set and "unrepres
 data, and it cannot make the typing key of a typing. The debug endpoint `POST debug/precompute/genotypeSets/compute`
 on the Data Refresh functions app (`<ENV>-DATA-REFRESH-FUNCTION`, function key needed) does these parts. It can also
 compare the stored rows with a live computation (the parity check, below). This gives the evidence that the stored sets
-are the same as the live sets, before the Public API switch (`AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets`)
-is turned on.
+are the same as the live sets, for example before the Public API switch
+(`AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets`) is turned on in an environment.
 
 **Why the Data Refresh app.** One request can impute up to 80 sets (20 donors, 4 locus combinations), and each frequency
 set that it loads stays in the app's cache for up to an hour. In the matching algorithm app, which runs searches, that

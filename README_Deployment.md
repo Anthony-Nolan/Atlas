@@ -475,22 +475,22 @@ does steps 2 to 4.
    - The Match Prediction Worker (`Atlas.MatchPrediction.Worker`): the connection strings `MatchingPersistentSql`,
      `MatchingTransientASql` and `MatchingTransientBSql`. Without them, the worker cannot get to the matching
      databases. The Atlas Functions app already has its matching connection strings.
-   - The Atlas Public API app: `AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets` and
-     `AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage` (Terraform variables
-     `DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS` and `USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE`, ATL-535). They
-     choose the method once for each search.
-   - Keep the switch `false` and the share `0` (the defaults). For the settings, see
-     [the Match Prediction README](README_MatchPredictionAlgorithm.md#switching-it-on-and-off).
+   - The Atlas Public API app: the switch `AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets` (Terraform variable
+     `DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS`, ATL-535). It chooses the method once for each search.
+   - Set the switch to `false` for this release. It is `true` by default (ATL-665), but the active database has no
+     complete stored sets until the first full data refresh is complete. Turn the switch on after that (step 8 of the
+     release steps). For the switch, see [the Match Prediction README](README_MatchPredictionAlgorithm.md#switching-it-on-and-off).
    - Deploy order: release match prediction (the Atlas Functions app and the Match Prediction Worker) first, or
-     together with the Atlas Public API. Keep the share at `0` until both are released. If the Public API is released
-     first with a share above 0, while match prediction still runs the old mode setting, the two settings decide
-     together again.
+     together with the Atlas Public API. Keep the switch at `false` until both are released. If the Public API is
+     released first with the switch on, while match prediction still runs the old mode setting, the two settings
+     decide together again.
    - Do not run QA tests that set `UsePrecomputedGenotypeSets` to `true` while match prediction is deployed. Before
      this version, `ForceLive` ignored that value. A test search that is still running when the new version starts
      calculates its first batches live and reads the stored sets for the rest.
    - In the release pipeline, remove the per-stage `TF_VAR_MATCH_PREDICTION_PRECOMPUTE_MODE` values: the variable is
-     no longer declared. Set `TF_VAR_DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS` and
-     `TF_VAR_USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE` only where they must differ from the defaults.
+     no longer declared.
+   - Where precomputation is off (`MATCHING_DONOR_GENOTYPE_PRECOMPUTATION_ENABLED` is `false`), the switch must stay
+     `false`: Terraform checks this.
 2. **Service Bus.** Create the topic `donor-genotype-precomputation-requests` and its subscription `precomputation-worker`.
    - Use a long message time to live. On a full donor set, a batch message can wait on the topic for many hours.
    - The Data Refresh app reads the dead-letter queue of the subscription. If the subscription does not exist, that
@@ -602,7 +602,7 @@ does steps 2 to 4.
    - Stage 65 itself does not need searches to stop: it writes only to the dormant database, and the swap at the end of
      the refresh is the same as for every refresh. Until the full data refresh is complete, the active database has
      stored genotype sets for some donors only, and search computes the other donors live, as it does today. While the
-     Public API switch is off (the default), search does not read the stored sets.
+     Public API switch is off, search does not read the stored sets.
 3. **Release.** Apply Terraform, run the database migrations, and release the function apps and the worker image.
    - Migrate the two transient databases (A and B) and the persistent database. The persistent database gets the
      columns `DonorGenotypePrecomputationCompleted`, `AwaitingManualDecisionSinceUtc` and `PendingManualDecision`,
@@ -628,6 +628,9 @@ does steps 2 to 4.
    unambiguous at small g group (ATL-478), so many donors have fewer than four rows. To check single donors, use
    `CompareWithStored` (see [the Support README](README_Support.md#sql-for-support)).
 7. **Turn searches back on**, if you stopped them in step 2.
+8. **Turn the Public API switch on.** Where precomputation is on, remove the `false` value of
+   `DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS` (the default is `true`), or set it to `true`, and apply Terraform. New
+   searches then use the stored sets.
 
 If the refresh fails, the active database does not change. Find the cause in the alerts, then request a new data
 refresh, or continue the refresh (see [the Support README](README_Support.md#data-refresh)).

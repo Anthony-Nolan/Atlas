@@ -267,10 +267,9 @@ resource "azurerm_windows_function_app" "atlas_public_api_function" {
     "WEBSITE_CONTENTSHARE"                     = azurerm_storage_share.atlas_public_api_function_content.name
     "WEBSITE_SKIP_CONTENTSHARE_VALIDATION"     = "1"
 
-    "AutoMapper:LicenseKey"                                            = local.automapper_license_key_kv_ref
-    "AtlasFunction:Search:DefaultParallelMatchPrediction"              = var.DEFAULT_PARALLEL_MATCH_PREDICTION
-    "AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets"           = var.DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS
-    "AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage" = var.USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE
+    "AutoMapper:LicenseKey"                                  = local.automapper_license_key_kv_ref
+    "AtlasFunction:Search:DefaultParallelMatchPrediction"    = var.DEFAULT_PARALLEL_MATCH_PREDICTION
+    "AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets" = var.DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS
 
     "MatchingAlgorithmFunction:BaseUrl" = module.matching_algorithm.function_app.base_url
     "MatchingAlgorithmFunction:ApiKey"  = module.matching_algorithm.function_app.api_key

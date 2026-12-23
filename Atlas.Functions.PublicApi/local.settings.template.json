@@ -10,8 +10,7 @@
     "MatchingAlgorithmFunction:ApiKey": "override-this",
 
     "AtlasFunction:Search:DefaultParallelMatchPrediction": false,
-    "AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets": false,
-    "AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage": 0,
+    "AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets": true,
 
     "Matching:MessagingServiceBus:ConnectionString": "override-this",
     "Matching:MessagingServiceBus:SearchRequestsTopic": "matching-requests",

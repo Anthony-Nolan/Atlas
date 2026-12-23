@@ -15,6 +15,9 @@ This package contains all client models utilised by the Atlas Public API to requ
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+### 4.3.0
+* Documentation only, the model does not change: when `SearchRequest.UsePrecomputedGenotypeSets` is `null`, the Atlas Public API now sets it to the value of its setting `AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets`, which is now `true` by default. The setting `AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage` is removed.
+
 ### 4.1.0
 * `ResultSet` model has been extended with a new optional property, `MatchingAlgorithmDataRefreshRecordId`. It identifies the matching algorithm data refresh record (and so the transient donor database) that matching ran against. It is `null` for result sets created before this version.
 * `SearchRequest` model has been extended with a new optional property, `UsePrecomputedGenotypeSets`. It is meant for testing: production clients should leave it `null`. `true` makes match prediction read precomputed donor genotype sets for this search, and `false` makes it impute every donor live. A value set on the request is always kept. When it is `null` (the default), the Atlas Public API chooses the value once, when it accepts the search, from its settings `AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets` and `AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage`.

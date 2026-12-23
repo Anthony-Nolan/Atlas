@@ -1018,9 +1018,8 @@ Match prediction can read precomputed (stored) donor genotype sets, or compute e
 chooses the method once for each search, when it accepts the search (ATL-535). So a search and a later search on the
 same patient can use different methods:
 - A repeat search is a new search for the Public API. Its method is chosen again, from the switch
-  (`AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets`) and the share
-  (`AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage`). It does not reuse the method of the original
-  search.
+  (`AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets`). It does not reuse the method of the original search, so
+  the two can differ when the switch changed in between.
 - A rerun with `Atlas.Utilities.RerunFailedSearches` is computed live. The utility clears the stored value, and the
   rerun does not pass through the Public API. The exception is a repeat search that failed after it changed its stored
   result set: the utility reruns only its match prediction, which keeps the method chosen for the repeat search (see

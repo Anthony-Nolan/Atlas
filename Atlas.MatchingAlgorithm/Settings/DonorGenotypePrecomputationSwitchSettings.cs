@@ -7,8 +7,8 @@ namespace Atlas.MatchingAlgorithm.Settings;
 /// </summary>
 /// <remarks>
 /// An installation that does not use match prediction does not need the genotype sets. Turn it off there. Search then
-/// imputes every donor live, so also keep the Atlas Public API switch
-/// <c>AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets</c> at <c>false</c> (or its share at <c>0</c>).
+/// must impute every donor live, so also set the Atlas Public API switch
+/// <c>AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets</c> to <c>false</c> (it is <c>true</c> by default).
 /// </remarks>
 public class DonorGenotypePrecomputationSwitchSettings
 {
