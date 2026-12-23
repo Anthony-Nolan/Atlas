@@ -7,6 +7,7 @@ using Atlas.MatchingAlgorithm.Services.Search;
 using Atlas.MatchingAlgorithm.Test.Integration.Resources.TestData;
 using Atlas.MatchingAlgorithm.Test.Integration.TestHelpers;
 using Atlas.MatchingAlgorithm.Test.Integration.TestHelpers.Builders;
+using AutoFixture;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
@@ -59,6 +60,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.Search
         private IScoringRequestService scoringRequestService;
         private PhenotypeInfo<string> defaultPhenotype;
         private int testDonorId;
+        private Fixture fixture;
 
         [OneTimeSetUp]
         public void OneTimeSetup()
@@ -75,6 +77,7 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.Search
         {
             scoringRequestService = DependencyInjection.DependencyInjection.Provider.GetService<IScoringRequestService>();
             searchService = DependencyInjection.DependencyInjection.Provider.GetService<ISearchService>();
+            fixture = new Fixture();
         }
 
         /// <summary>
@@ -371,6 +374,34 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.Search
                 .Contain(r => r.ScoringResult != null);
         }
 
+        [TestCase("{0}:{1}X")]
+        [TestCase("{0}:{1}:{2}:{3}:{4}N")]
+        [TestCase("**" + NonExpressingDpb1Allele)]
+        public async Task Dpb1BatchScoring_WhenDpb1IsNotScoredAndDonorDpb1IsInvalid_GivesNullResultForThatDonor(string donorDpb1Pattern)
+        {
+            var donorDpb1 = string.Format(donorDpb1Pattern, fixture.CreateMany<int>(5).Cast<object>().ToArray());
+            var validDonorId = fixture.Create<string>();
+            var invalidDonorId = fixture.Create<string>();
+
+            var scoringResults = await ScoreBatchAtLocusAOnly(validDonorId, invalidDonorId, donorDpb1);
+
+            scoringResults.Select(r => r.DonorId).Should().BeEquivalentTo(new[] { validDonorId, invalidDonorId });
+            scoringResults.Single(r => r.DonorId == validDonorId).ScoringResult.Should().NotBeNull();
+            scoringResults.Single(r => r.DonorId == invalidDonorId).ScoringResult.Should().BeNull();
+        }
+
+        [Test]
+        public async Task Dpb1BatchScoring_WhenDonorDpb1StartsWithTwoAsterisksAndDoesNotEndWithN_GivesResult()
+        {
+            var validDonorId = fixture.Create<string>();
+            var twoAsterisksDonorId = fixture.Create<string>();
+
+            var scoringResults = await ScoreBatchAtLocusAOnly(validDonorId, twoAsterisksDonorId, "**" + AlleleInTceGroup1);
+
+            scoringResults.Select(r => r.DonorId).Should().BeEquivalentTo(new[] { validDonorId, twoAsterisksDonorId });
+            scoringResults.Should().OnlyContain(r => r.ScoringResult != null);
+        }
+
         /// <summary>
         /// Integers used in tandem with <see cref="DonorDpb1Hla"/> to allow the test cases here to be
         /// very easily compared to the TCE group functional specification, which uses the group integers
@@ -581,6 +612,34 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.Search
                 Dqb1 = phenotypeInfo.Dqb1.ToLocusInfoTransfer(),
                 Drb1 = phenotypeInfo.Drb1.ToLocusInfoTransfer()
             };
+
+        /// <summary>
+        /// Scores a batch of two donors at locus A only, so DPB1 is not looked up before the TCE group step.
+        /// The second donor has <paramref name="secondDonorDpb1AtPositionTwo"/> at DPB1 position 2.
+        /// </summary>
+        private async Task<List<DonorScoringResult>> ScoreBatchAtLocusAOnly(
+            string firstDonorId,
+            string secondDonorId,
+            string secondDonorDpb1AtPositionTwo)
+        {
+            var secondDonorPhenotype = GetDefaultPhenotype().SetPosition(Locus.Dpb1, LocusPosition.Two, secondDonorDpb1AtPositionTwo);
+
+            return await scoringRequestService.ScoreBatch(
+                new BatchScoringRequest
+                {
+                    DonorsHla = new List<IdentifiedDonorHla>
+                    {
+                        ToIdentifiedDonorHlaData(firstDonorId, GetDefaultPhenotype()),
+                        ToIdentifiedDonorHlaData(secondDonorId, secondDonorPhenotype)
+                    },
+                    PatientHla = GetDefaultPhenotype().ToPhenotypeInfoTransfer(),
+                    ScoringCriteria = new ScoringCriteria
+                    {
+                        LociToScore = new[] { Locus.A },
+                        LociToExcludeFromAggregateScore = new List<Locus>()
+                    }
+                });
+        }
 
         private async Task<MatchingAlgorithmResult> RunSixOutOfSixSearchWithAllLociScored(PhenotypeInfo<string> patientPhenotype)
         {
