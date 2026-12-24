@@ -45,8 +45,8 @@ namespace Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata.ScoringM
             IEnumerable<SingleAlleleScoringInfo> alleleScoringInfos, 
             IEnumerable<SerologyEntry> matchingSerologies)
         {
-            AlleleScoringInfos = alleleScoringInfos;
-            MatchingSerologies = matchingSerologies;
+            AlleleScoringInfos = ScoringInfoCollections.ReadOnlyCopy(alleleScoringInfos);
+            MatchingSerologies = ScoringInfoCollections.ReadOnlyCopy(matchingSerologies);
         }
 
         internal static MultipleAlleleScoringInfo GetScoringInfo(

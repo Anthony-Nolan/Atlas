@@ -69,7 +69,7 @@ namespace Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata.ScoringM
             AlleleTypingStatus = alleleTypingStatus;
             MatchingPGroup = matchingPGroup;
             MatchingGGroup = matchingGGroup;
-            MatchingSerologies = matchingSerologies ?? new List<SerologyEntry>();
+            MatchingSerologies = ScoringInfoCollections.ReadOnlyCopy(matchingSerologies ?? Enumerable.Empty<SerologyEntry>());
             IsNullExpresser = ExpressionSuffixParser.IsAlleleNull(alleleName);
         }
 
