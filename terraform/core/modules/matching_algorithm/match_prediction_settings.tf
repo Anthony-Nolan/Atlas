@@ -6,7 +6,9 @@ locals {
     "GenotypeImputation:MaximumExpandedGenotypesPerInput" = var.MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT
 
     "HaplotypeFrequencySetCache:ActiveSetCacheExpiryMinutes" = var.MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES
-    "HaplotypeFrequencySetCache:MaxCachedFrequencySets"      = var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SETS
-    "HaplotypeFrequencySetCache:SetCacheExpiryMinutes"       = var.MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES
+    // Read by the 4.1 code; 4.2 replaced it with MaxCachedFrequencySetMegabytes.
+    "HaplotypeFrequencySetCache:MaxCachedFrequencySets"         = 10
+    "HaplotypeFrequencySetCache:MaxCachedFrequencySetMegabytes" = var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SET_MEGABYTES
+    "HaplotypeFrequencySetCache:SetCacheExpiryMinutes"          = var.MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES
   }
 }

@@ -11,13 +11,13 @@ resource "azurerm_container_app" "atlas_precompute_worker" {
   revision_mode                = "Single"
   tags                         = var.general.common_tags
 
-  // aca_identity pulls from ACR and drives the Service Bus scale rule. The shared function apps identity is attached only
-  // to read the Key Vault-backed secrets below - aca_identity is deliberately kept without secret-read rights (see
-  // terraform/core/key_vault.tf). The role assignment for the shared identity lives in the root module, so it is ordered
-  // by the depends_on on the module block.
+  // aca_identity pulls from ACR and drives the Service Bus scale rule. The shared function apps identity reads the Key
+  // Vault-backed secrets below and signs in to Redis and App Insights - aca_identity is deliberately kept without
+  // secret-read rights (see terraform/core/key_vault.tf). The role assignment for the shared identity lives in the root
+  // module, so it is ordered by the depends_on on the module block.
   identity {
     type         = "UserAssigned"
-    identity_ids = [var.aca_identity.id, var.key_vault.function_apps_identity_id]
+    identity_ids = [var.aca_identity.id, var.function_apps_identity.id]
   }
 
   template {
@@ -55,9 +55,15 @@ resource "azurerm_container_app" "atlas_precompute_worker" {
         name  = "ApplicationInsights__CloudRoleName"
         value = local.precompute_worker_container_app_name
       }
+      // Not a secret: once local authentication is off, it is only the ingestion endpoint.
       env {
-        name        = "APPLICATIONINSIGHTS_CONNECTION_STRING"
-        secret_name = "appinsights-connection-string"
+        name  = "APPLICATIONINSIGHTS_CONNECTION_STRING"
+        value = var.application_insights.connection_string
+      }
+      // Container Apps ignore APPLICATIONINSIGHTS_AUTHENTICATION_STRING - see EntraIdTelemetryConfigurer.
+      env {
+        name  = "ApplicationInsights__ManagedIdentityClientId"
+        value = var.application_insights.managed_identity_client_id
       }
 
       env {
@@ -119,12 +125,24 @@ resource "azurerm_container_app" "atlas_precompute_worker" {
         value = tostring(var.MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT)
       }
       env {
+        name  = "DistributedCache__ConnectionString"
+        value = var.distributed_cache.connection_string
+      }
+      env {
+        name  = "DistributedCache__Enabled"
+        value = tostring(var.distributed_cache.enabled)
+      }
+      env {
+        name  = "DistributedCache__ManagedIdentityClientId"
+        value = var.function_apps_identity.client_id
+      }
+      env {
         name  = "HaplotypeFrequencySetCache__ActiveSetCacheExpiryMinutes"
         value = tostring(var.MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES)
       }
       env {
-        name  = "HaplotypeFrequencySetCache__MaxCachedFrequencySets"
-        value = tostring(var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SETS)
+        name  = "HaplotypeFrequencySetCache__MaxCachedFrequencySetMegabytes"
+        value = tostring(var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SET_MEGABYTES)
       }
       env {
         name  = "HaplotypeFrequencySetCache__SetCacheExpiryMinutes"
@@ -175,46 +193,41 @@ resource "azurerm_container_app" "atlas_precompute_worker" {
     identity = var.aca_identity.id
   }
 
-  secret {
-    name  = "appinsights-connection-string"
-    value = var.application_insights.connection_string
-  }
-
   // Versioned secret IDs, matching the function apps' choice of a versioned SecretUri. Running replicas only pick up a
   // rotated value on a new revision or a restart.
   secret {
     name                = "azure-storage-connection-string"
     key_vault_secret_id = var.key_vault.secret_ids["azure-storage-connection-string"]
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "servicebus-read-only-connection-string"
     key_vault_secret_id = var.key_vault.secret_ids["servicebus-read-only-connection-string"]
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "matching-persistent-sql-connection-string"
     key_vault_secret_id = azurerm_key_vault_secret.matching_algorithm["matching-persistent-sql-connection-string"].id
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "matching-transient-a-sql-connection-string"
     key_vault_secret_id = azurerm_key_vault_secret.matching_algorithm["matching-transient-a-sql-connection-string"].id
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "matching-transient-b-sql-connection-string"
     key_vault_secret_id = azurerm_key_vault_secret.matching_algorithm["matching-transient-b-sql-connection-string"].id
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 
   secret {
     name                = "match-prediction-sql-connection-string"
     key_vault_secret_id = var.match_prediction_sql_database.connection_string_secret_id
-    identity            = var.key_vault.function_apps_identity_id
+    identity            = var.function_apps_identity.id
   }
 }

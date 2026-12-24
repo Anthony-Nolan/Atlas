@@ -40,6 +40,20 @@ locals {
     GP_S_Gen5_24 = 4096
     GP_S_Gen5_32 = 4096
     GP_S_Gen5_40 = 4096
+
+    GP_Gen5_2  = 1024
+    GP_Gen5_4  = 1024
+    GP_Gen5_6  = 1536
+    GP_Gen5_8  = 2048
+    GP_Gen5_10 = 2048
+    GP_Gen5_12 = 3072
+    GP_Gen5_14 = 3072
+    GP_Gen5_16 = 3072
+    GP_Gen5_18 = 3072
+    GP_Gen5_20 = 3072
+    GP_Gen5_24 = 4096
+    GP_Gen5_32 = 4096
+    GP_Gen5_40 = 4096
   }
 
   matching_data_refresh_db_sizes = {

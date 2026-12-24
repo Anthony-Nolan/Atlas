@@ -2,30 +2,48 @@ locals {
   atlas_repeat_search_function_name = "${var.general.environment}-ATLAS-REPEAT-SEARCH-FUNCTION"
 }
 
+// See the comment on the content shares in terraform/core/function.tf.
+resource "azurerm_storage_share" "repeat_search_function_content" {
+  name               = lower(local.atlas_repeat_search_function_name)
+  storage_account_id = var.shared_function_storage.id
+  quota              = 102400
+}
+
 resource "azurerm_windows_function_app" "atlas_repeat_search_function" {
-  name                        = local.atlas_repeat_search_function_name
-  resource_group_name         = var.app_service_plan.resource_group_name
-  location                    = var.general.location
-  service_plan_id             = var.app_service_plan.id
-  client_certificate_mode     = "Required"
-  https_only                  = true
-  functions_extension_version = "~4"
-  storage_account_access_key  = var.shared_function_storage.primary_access_key
-  storage_account_name        = var.shared_function_storage.name
+  name                          = local.atlas_repeat_search_function_name
+  resource_group_name           = var.app_service_plan.resource_group_name
+  location                      = var.general.location
+  service_plan_id               = var.app_service_plan.id
+  client_certificate_mode       = "Required"
+  https_only                    = true
+  functions_extension_version   = "~4"
+  storage_account_name          = var.shared_function_storage.name
+  storage_uses_managed_identity = true
+  builtin_logging_enabled       = false
 
   // Used to resolve the @Microsoft.KeyVault app settings and connection strings below. The role assignment that lets
   // this identity read the vault lives in the root module, so it is ordered by the depends_on on the module block.
   identity {
     type         = "UserAssigned"
-    identity_ids = [var.key_vault.function_apps_identity_id]
+    identity_ids = [var.function_apps_identity.id]
   }
 
-  key_vault_reference_identity_id = var.key_vault.function_apps_identity_id
+  key_vault_reference_identity_id = var.function_apps_identity.id
 
   tags = var.general.common_tags
 
   app_settings = {
-    "ApplicationInsights:LogLevel" = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "ApplicationInsights:LogLevel"              = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "APPLICATIONINSIGHTS_AUTHENTICATION_STRING" = var.application_insights.authentication_string
+
+    // Host storage with the apps' identity. The provider sets AzureWebJobsStorage__accountName.
+    "AzureWebJobsStorage__credential" = "managedidentity"
+    "AzureWebJobsStorage__clientId"   = var.function_apps_identity.client_id
+
+    // See the comment on the content shares in terraform/core/function.tf.
+    "WEBSITE_CONTENTAZUREFILECONNECTIONSTRING" = var.key_vault.secret_refs["function-storage-connection-string"]
+    "WEBSITE_CONTENTSHARE"                     = azurerm_storage_share.repeat_search_function_content.name
+    "WEBSITE_SKIP_CONTENTSHARE_VALIDATION"     = "1"
 
     "AzureFunctionsJobHost__extensions__serviceBus__messageHandlerOptions__maxConcurrentCalls" = var.MAX_CONCURRENT_SERVICEBUS_FUNCTIONS
 
@@ -57,18 +75,25 @@ resource "azurerm_windows_function_app" "atlas_repeat_search_function" {
     "NotificationsServiceBus:NotificationsTopic"               = var.servicebus_topics.notifications.name
     "NotificationsServiceBus:SendRetryCount"                   = var.SERVICE_BUS_SEND_RETRY_COUNT
     "NotificationsServiceBus:SendRetryCooldownSeconds"         = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
+    "RepeatSearch:MaxWaitForOriginalResultsMinutes"            = var.MAX_WAIT_FOR_ORIGINAL_RESULTS_MINUTES
+    "RepeatSearch:OriginalResultsWaitIntervalSeconds"          = var.ORIGINAL_RESULTS_WAIT_INTERVAL_SECONDS
+    "RepeatSearch:ResultsDeleteBatchSize"                      = var.RESULTS_DELETE_BATCH_SIZE
+    "RepeatSearch:ResultsDeleteCronSchedule"                   = var.RESULTS_DELETE_CRON_SCHEDULE
+    "RepeatSearch:ResultsDeleteMaxRunMinutes"                  = var.RESULTS_DELETE_MAX_RUN_MINUTES
+    "RepeatSearch:ResultsRetentionDays"                        = var.RESULTS_RETENTION_DAYS
     "SearchTrackingServiceBus:ConnectionString"                = var.key_vault.secret_refs["servicebus-write-only-connection-string"]
     "SearchTrackingServiceBus:SearchTrackingTopic"             = var.servicebus_topics.search_tracking.name
     "SearchTrackingServiceBus:SendRetryCount"                  = var.SERVICE_BUS_SEND_RETRY_COUNT
     "SearchTrackingServiceBus:SendRetryCooldownSeconds"        = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
     "StoreOriginalSearchResultsBulkCopy:BatchSize"             = var.STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_BATCHSIZE
+    "StoreOriginalSearchResultsBulkCopy:ChunkSize"             = var.STORE_ORIGINAL_SEARCH_RESULTS_CHUNK_SIZE
     "StoreOriginalSearchResultsBulkCopy:Timeout"               = var.STORE_ORIGINAL_SEARCH_RESULTS_BULKCOPY_TIMEOUT
 
     "WEBSITE_RUN_FROM_PACKAGE" = "1"
   }
 
   site_config {
-    application_insights_key = var.application_insights.instrumentation_key
+    application_insights_connection_string = var.application_insights.connection_string
     application_stack {
       dotnet_version              = "v10.0"
       use_dotnet_isolated_runtime = true
@@ -92,6 +117,7 @@ resource "azurerm_windows_function_app" "atlas_repeat_search_function" {
     pre_warmed_instance_count = 1
     app_scale_limit           = var.MAX_SCALE_OUT
 
+    use_32_bit_worker       = false
     ftps_state              = "AllAllowed"
     scm_minimum_tls_version = "1.2"
   }
@@ -131,6 +157,8 @@ resource "azurerm_windows_function_app" "atlas_repeat_search_function" {
       site_config[0].health_check_eviction_time_in_min,
       site_config[0].cors,
       tags["hidden-link: /app-insights-resource-id"],
+      // See the comment on the content shares in terraform/core/function.tf.
+      app_settings["WEBSITE_CONTENTSHARE"],
     ]
   }
 }

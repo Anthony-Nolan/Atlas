@@ -3,16 +3,38 @@ locals {
   atlas_public_api_function_app_name = "${local.environment}-ATLAS-API"
 }
 
+// Content shares (WEBSITE_CONTENTSHARE) for the function apps. Every function app in Atlas follows the same pattern.
+// The apps connect to their host storage with an identity (storage_uses_managed_identity), and when an app is created that
+// way the provider sets no content share settings, so Terraform names the share and creates it. The app setting
+// WEBSITE_CONTENTSHARE is in each app's ignore_changes: it applies only when an app is created (a new environment, or the
+// public API when ELASTIC_SERVICE_PLAN_FOR_PUBLIC_API changes). An existing app keeps the share it already has, which the
+// provider carries over on update, so its content never moves. These shares stay empty in an existing environment.
+// WEBSITE_SKIP_CONTENTSHARE_VALIDATION is needed because the content share connection string is a Key Vault reference,
+// which the platform cannot resolve when it validates the share.
+resource "azurerm_storage_share" "atlas_function_content" {
+  name               = lower(local.atlas_function_app_name)
+  storage_account_id = azurerm_storage_account.atlas_durable_function_storage.id
+  // The quota the platform gives the content shares it creates.
+  quota = 102400
+}
+
+resource "azurerm_storage_share" "atlas_public_api_function_content" {
+  name               = lower(local.atlas_public_api_function_app_name)
+  storage_account_id = azurerm_storage_account.function_storage.id
+  quota              = 102400
+}
+
 resource "azurerm_windows_function_app" "atlas_function" {
-  name                        = local.atlas_function_app_name
-  resource_group_name         = azurerm_resource_group.atlas_resource_group.name
-  location                    = local.location
-  service_plan_id             = azurerm_service_plan.atlas-elastic-plan.id
-  client_certificate_mode     = "Required"
-  https_only                  = true
-  functions_extension_version = "~4"
-  storage_account_access_key  = azurerm_storage_account.atlas_durable_function_storage.primary_access_key
-  storage_account_name        = azurerm_storage_account.atlas_durable_function_storage.name
+  name                          = local.atlas_function_app_name
+  resource_group_name           = azurerm_resource_group.atlas_resource_group.name
+  location                      = local.location
+  service_plan_id               = azurerm_service_plan.atlas-elastic-plan.id
+  client_certificate_mode       = "Required"
+  https_only                    = true
+  functions_extension_version   = "~4"
+  storage_account_name          = azurerm_storage_account.atlas_durable_function_storage.name
+  storage_uses_managed_identity = true
+  builtin_logging_enabled       = false
 
   // Used to resolve the @Microsoft.KeyVault app settings below.
   identity {
@@ -25,11 +47,11 @@ resource "azurerm_windows_function_app" "atlas_function" {
   tags = local.common_tags
 
   site_config {
-    application_insights_key  = azurerm_application_insights.atlas.instrumentation_key
-    pre_warmed_instance_count = 1
-    use_32_bit_worker         = false
-    ftps_state                = "AllAllowed"
-    scm_minimum_tls_version   = "1.2"
+    application_insights_connection_string = azurerm_application_insights.atlas.connection_string
+    pre_warmed_instance_count              = 1
+    use_32_bit_worker                      = false
+    ftps_state                             = "AllAllowed"
+    scm_minimum_tls_version                = "1.2"
     cors {
       support_credentials = false
     }
@@ -48,11 +70,23 @@ resource "azurerm_windows_function_app" "atlas_function" {
   }
 
   app_settings = {
-    "ApplicationInsights:LogLevel" = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "ApplicationInsights:LogLevel"              = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "APPLICATIONINSIGHTS_AUTHENTICATION_STRING" = local.application_insights_module_handoff.authentication_string
 
-    "AutoMapper:LicenseKey" = var.AUTOMAPPER_LICENSE_KEY
+    // Host storage with the apps' identity. The provider sets AzureWebJobsStorage__accountName.
+    "AzureWebJobsStorage__credential" = "managedidentity"
+    "AzureWebJobsStorage__clientId"   = azurerm_user_assigned_identity.function_apps_identity.client_id
+
+    // See the comment on the content shares above.
+    "WEBSITE_CONTENTAZUREFILECONNECTIONSTRING" = local.kv_ref["durable-function-storage-connection-string"]
+    "WEBSITE_CONTENTSHARE"                     = azurerm_storage_share.atlas_function_content.name
+    "WEBSITE_SKIP_CONTENTSHARE_VALIDATION"     = "1"
+
+    "AutoMapper:LicenseKey" = local.automapper_license_key_kv_ref
 
     "AzureFunctionsJobHost__extensions__durableTask__maxConcurrentActivityFunctions" = var.MAX_CONCURRENT_ACTIVITY_FUNCTIONS
+
+    "AtlasDataState:CronSchedule" = var.ATLAS_DATA_STATE_CRON_SCHEDULE
 
     "AtlasFunction:AzureStorage:MatchingConnectionString"                 = local.kv_ref["azure-storage-connection-string"]
     "AtlasFunction:AzureStorage:MatchingResultsBlobContainer"             = module.matching_algorithm.azure_storage.search_results_container
@@ -101,9 +135,15 @@ resource "azurerm_windows_function_app" "atlas_function" {
     "Matching:MessagingServiceBus:SearchRequestsTopic" = module.matching_algorithm.service_bus.matching_requests_topic.name
     "Matching:MessagingServiceBus:SearchResultsTopic"  = module.matching_algorithm.service_bus.matching_results_topic.name
 
+    "DistributedCache:ConnectionString"        = local.distributed_cache_handoff.connection_string
+    "DistributedCache:Enabled"                 = local.distributed_cache_handoff.enabled
+    "DistributedCache:ManagedIdentityClientId" = azurerm_user_assigned_identity.function_apps_identity.client_id
+
     "HaplotypeFrequencySetCache:ActiveSetCacheExpiryMinutes" = var.MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES
-    "HaplotypeFrequencySetCache:MaxCachedFrequencySets"      = var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SETS
-    "HaplotypeFrequencySetCache:SetCacheExpiryMinutes"       = var.MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES
+    // Read by the 4.1 code; 4.2 replaced it with MaxCachedFrequencySetMegabytes.
+    "HaplotypeFrequencySetCache:MaxCachedFrequencySets"         = 10
+    "HaplotypeFrequencySetCache:MaxCachedFrequencySetMegabytes" = var.MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SET_MEGABYTES
+    "HaplotypeFrequencySetCache:SetCacheExpiryMinutes"          = var.MATCH_PREDICTION_SET_CACHE_EXPIRY_MINUTES
 
     "MatchPrediction:GenotypeImputation:MaximumExpandedGenotypesPerInput" = var.MATCH_PREDICTION_MAX_EXPANDED_GENOTYPES_PER_INPUT
     "MatchPrediction:GenotypeSetReadRecording:Enabled"                    = var.MATCH_PREDICTION_RECORD_GENOTYPE_SET_READS
@@ -120,7 +160,16 @@ resource "azurerm_windows_function_app" "atlas_function" {
     "SearchTrackingServiceBus:SearchTrackingTopic"      = module.search_tracking.service_bus.search_tracking_topic.name
     "SearchTrackingServiceBus:SendRetryCount"           = var.SERVICE_BUS_SEND_RETRY_COUNT
     "SearchTrackingServiceBus:SendRetryCooldownSeconds" = var.SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS
-    "WEBSITE_RUN_FROM_PACKAGE"                          = var.WEBSITE_RUN_FROM_PACKAGE
+
+    // The app reads the message counts through Azure Resource Manager as this identity, which has the Reader role on
+    // the namespace. The peek needs only the Listen right.
+    "ServiceBusMonitoring:CronSchedule"            = var.SERVICE_BUS_MONITORING_CRON_SCHEDULE
+    "ServiceBusMonitoring:IgnoredSubscriptions"    = var.SERVICE_BUS_MONITORING_IGNORED_SUBSCRIPTIONS
+    "ServiceBusMonitoring:ManagedIdentityClientId" = azurerm_user_assigned_identity.function_apps_identity.client_id
+    "ServiceBusMonitoring:NamespaceResourceId"     = azurerm_servicebus_namespace.general.id
+    "ServiceBusMonitoring:PeekConnectionString"    = local.kv_ref["servicebus-read-write-connection-string"]
+
+    "WEBSITE_RUN_FROM_PACKAGE" = var.WEBSITE_RUN_FROM_PACKAGE
   }
 
   lifecycle {
@@ -128,6 +177,8 @@ resource "azurerm_windows_function_app" "atlas_function" {
       site_config[0].health_check_eviction_time_in_min,
       site_config[0].cors,
       tags["hidden-link: /app-insights-resource-id"],
+      // See the comment on the content shares above.
+      app_settings["WEBSITE_CONTENTSHARE"],
     ]
   }
 
@@ -161,15 +212,16 @@ resource "azurerm_windows_function_app" "atlas_function" {
 }
 
 resource "azurerm_windows_function_app" "atlas_public_api_function" {
-  name                        = local.atlas_public_api_function_app_name
-  resource_group_name         = azurerm_resource_group.atlas_resource_group.name
-  location                    = local.location
-  service_plan_id             = var.ELASTIC_SERVICE_PLAN_FOR_PUBLIC_API ? azurerm_service_plan.atlas-public-api-elastic-plan[0].id : azurerm_service_plan.atlas-elastic-plan.id
-  client_certificate_mode     = "Required"
-  https_only                  = true
-  functions_extension_version = "~4"
-  storage_account_access_key  = azurerm_storage_account.function_storage.primary_access_key
-  storage_account_name        = azurerm_storage_account.function_storage.name
+  name                          = local.atlas_public_api_function_app_name
+  resource_group_name           = azurerm_resource_group.atlas_resource_group.name
+  location                      = local.location
+  service_plan_id               = var.ELASTIC_SERVICE_PLAN_FOR_PUBLIC_API ? azurerm_service_plan.atlas-public-api-elastic-plan[0].id : azurerm_service_plan.atlas-elastic-plan.id
+  client_certificate_mode       = "Required"
+  https_only                    = true
+  functions_extension_version   = "~4"
+  storage_account_name          = azurerm_storage_account.function_storage.name
+  storage_uses_managed_identity = true
+  builtin_logging_enabled       = false
 
   // Used to resolve the @Microsoft.KeyVault app settings below.
   identity {
@@ -182,10 +234,11 @@ resource "azurerm_windows_function_app" "atlas_public_api_function" {
   tags = local.common_tags
 
   site_config {
-    application_insights_key  = azurerm_application_insights.atlas.instrumentation_key
-    pre_warmed_instance_count = 1
-    ftps_state                = "AllAllowed"
-    scm_minimum_tls_version   = "1.2"
+    application_insights_connection_string = azurerm_application_insights.atlas.connection_string
+    pre_warmed_instance_count              = 1
+    use_32_bit_worker                      = false
+    ftps_state                             = "AllAllowed"
+    scm_minimum_tls_version                = "1.2"
     cors {
       support_credentials = false
     }
@@ -204,11 +257,20 @@ resource "azurerm_windows_function_app" "atlas_public_api_function" {
   }
 
   app_settings = {
-    "ApplicationInsights:LogLevel" = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "ApplicationInsights:LogLevel"              = var.APPLICATION_INSIGHTS_LOG_LEVEL
+    "APPLICATIONINSIGHTS_AUTHENTICATION_STRING" = local.application_insights_module_handoff.authentication_string
 
-    "AutoMapper:LicenseKey"                                            = var.AUTOMAPPER_LICENSE_KEY
+    // Host storage with the apps' identity. The provider sets AzureWebJobsStorage__accountName.
+    "AzureWebJobsStorage__credential" = "managedidentity"
+    "AzureWebJobsStorage__clientId"   = azurerm_user_assigned_identity.function_apps_identity.client_id
+
+    // See the comment on the content shares above.
+    "WEBSITE_CONTENTAZUREFILECONNECTIONSTRING" = local.kv_ref["function-storage-connection-string"]
+    "WEBSITE_CONTENTSHARE"                     = azurerm_storage_share.atlas_public_api_function_content.name
+    "WEBSITE_SKIP_CONTENTSHARE_VALIDATION"     = "1"
+
+    "AutoMapper:LicenseKey"                                            = local.automapper_license_key_kv_ref
     "AtlasFunction:Search:DefaultParallelMatchPrediction"              = var.DEFAULT_PARALLEL_MATCH_PREDICTION
-    "AtlasFunction:Search:ParallelMatchPredictionRequestPercentage"    = var.PARALLEL_MATCH_PREDICTION_REQUEST_PERCENTAGE
     "AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets"           = var.DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS
     "AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage" = var.USE_PRECOMPUTED_GENOTYPE_SETS_REQUEST_PERCENTAGE
 
@@ -245,6 +307,8 @@ resource "azurerm_windows_function_app" "atlas_public_api_function" {
       site_config[0].health_check_eviction_time_in_min,
       site_config[0].cors,
       tags["hidden-link: /app-insights-resource-id"],
+      // See the comment on the content shares above.
+      app_settings["WEBSITE_CONTENTSHARE"],
     ]
 
     replace_triggered_by = [

@@ -5,7 +5,8 @@ variable "APPLICATION_INSIGHTS_LOG_LEVEL" {
 }
 
 variable "DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "DATABASE_USERNAME" {
@@ -61,6 +62,10 @@ variable "SERVICE_BUS_SEND_RETRY_COOLDOWN_SECONDS" {
 
 variable "SERVICE_BUS_SEND_RETRY_COUNT" {
   type = number
+}
+
+variable "SEARCHABLE_DONOR_COUNT_CRONTAB" {
+  type = string
 }
 
 variable "STALLED_FILE_CHECK_CRONTAB" {

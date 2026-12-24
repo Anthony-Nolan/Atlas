@@ -4,11 +4,6 @@ variable "APPLICATION_INSIGHTS_LOG_LEVEL" {
   type = string
 }
 
-variable "AUTOMAPPER_LICENSE_KEY" {
-  type      = string
-  sensitive = true
-}
-
 variable "AZURE_CLIENT_ID" {
   type = string
 }
@@ -58,7 +53,8 @@ variable "DATABASE_OPERATION_POLLING_INTERVAL_MILLISECONDS" {
 }
 
 variable "DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "DATABASE_TRANSIENT_TIMEOUT" {
@@ -78,7 +74,8 @@ variable "DONOR_GENOTYPE_PRECOMPUTATION_ENABLED" {
 }
 
 variable "DONOR_IMPORT_DATABASE_PASSWORD" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 variable "DONOR_IMPORT_DATABASE_USERNAME" {
@@ -117,6 +114,10 @@ variable "DATA_REFRESH_WATCHDOG_GRACE_DURATION_MINUTES" {
   type = number
 }
 
+variable "DATA_REFRESH_WATCHDOG_LEASE_EXPIRY_MARGIN_MINUTES" {
+  type = number
+}
+
 variable "DATA_REFRESH_PRECOMPUTE_ABANDON_BATCHES_CRON_SCHEDULE" {
   type = string
 }
@@ -150,7 +151,7 @@ variable "MATCH_PREDICTION_ACTIVE_HF_SET_CACHE_EXPIRY_MINUTES" {
   type = number
 }
 
-variable "MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SETS" {
+variable "MATCH_PREDICTION_MAX_CACHED_FREQUENCY_SET_MEGABYTES" {
   type = number
 }
 

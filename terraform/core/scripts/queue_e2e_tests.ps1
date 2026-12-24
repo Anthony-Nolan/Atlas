@@ -36,6 +36,11 @@
 .PARAMETER Commit
     Commit of the deployed build, e.g. $(Build.SourceVersion). Added as the tag "atlas-commit-<first 8 characters>".
 
+.PARAMETER AtlasBuildId
+    Id of the deployed Atlas build, e.g. $(Build.BuildId). The E2E run's in-process Data Refresh tests then come from
+    this build, so they test the code that was deployed. Without it the E2E pipeline takes the build of the last
+    successful DEV deployment (Atlas is deployed only by the release).
+
 .PARAMETER DryRun
     Waits for the health checks and lists the runs, but does not cancel, queue or tag anything.
 #>
@@ -50,6 +55,7 @@ param(
     [string]$RequestedForId = "",
     [string]$Tags = "",
     [string]$Commit = "",
+    [string]$AtlasBuildId = "",
     [switch]$DryRun
 )
 
@@ -190,6 +196,9 @@ function Start-Run([string[]]$runTags) {
     }
     if ($RequestedForId) {
         $body.requestedFor = @{ id = $RequestedForId }
+    }
+    if ($AtlasBuildId) {
+        $body.templateParameters = @{ atlasBuildId = $AtlasBuildId }
     }
 
     if ($DryRun) {

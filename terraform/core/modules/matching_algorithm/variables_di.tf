@@ -18,8 +18,16 @@ variable "azure_storage" {
 
 variable "application_insights" {
   type = object({
-    connection_string   = string
-    instrumentation_key = string
+    connection_string          = string
+    authentication_string      = string
+    managed_identity_client_id = string
+  })
+}
+
+variable "distributed_cache" {
+  type = object({
+    connection_string = string
+    enabled           = bool
   })
 }
 
@@ -36,10 +44,12 @@ variable "elastic_app_service_plan" {
   })
 }
 
+// The host storage account (AzureWebJobsStorage) of the apps that do not have their own. The apps reach it with
+// function_apps_identity, whose roles on it are granted in the root module's storage.tf. The id is for their content shares.
 variable "shared_function_storage" {
   type = object({
-    primary_access_key = string
-    name               = string
+    id   = string
+    name = string
   })
 }
 
@@ -117,6 +127,16 @@ variable "acr" {
 variable "aca_identity" {
   type = object({
     id           = string
+    principal_id = string
+  })
+}
+
+// The identity of the Atlas apps (identity.tf in the root module), with which they resolve Key Vault references and
+// sign in to other resources with Microsoft Entra ID.
+variable "function_apps_identity" {
+  type = object({
+    id           = string
+    client_id    = string
     principal_id = string
   })
 }
