@@ -25,9 +25,9 @@ namespace Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata.ScoringM
             IEnumerable<string> matchingGGroups, 
             IEnumerable<SerologyEntry> matchingSerologies)
         {
-            MatchingPGroups = matchingPGroups;
-            MatchingGGroups = matchingGGroups;
-            MatchingSerologies = matchingSerologies;
+            MatchingPGroups = ScoringInfoCollections.ReadOnlyCopy(matchingPGroups);
+            MatchingGGroups = ScoringInfoCollections.ReadOnlyCopy(matchingGGroups);
+            MatchingSerologies = ScoringInfoCollections.ReadOnlyCopy(matchingSerologies);
         }
 
         internal static ConsolidatedMolecularScoringInfo GetScoringInfo(
