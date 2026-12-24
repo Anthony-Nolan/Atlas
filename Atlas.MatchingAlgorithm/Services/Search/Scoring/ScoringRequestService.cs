@@ -53,7 +53,7 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
                 .Select(
                     donor =>
                     {
-                        var scoringResult = scoringResults.Single(s => s.Key == donor.DonorPhenotype).Value;
+                        var scoringResult = scoringResults[donor.DonorPhenotype];
                         return new DonorScoringResult()
                         {
                             DonorId = donor.DonorId,
