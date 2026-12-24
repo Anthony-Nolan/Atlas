@@ -19,6 +19,15 @@ namespace Atlas.HlaMetadataDictionary.InternalModels.MetadataTableRows
                 row.TypingMethod);
         }
 
+        /// <summary>
+        /// <see cref="ToHlaScoringMetadata"/>, converted once for each row and then shared by every caller. See
+        /// <see cref="HlaMetadataTableRow.GetOrCreateSharedScoringMetadata"/>.
+        /// </summary>
+        public static IHlaScoringMetadata ToSharedHlaScoringMetadata(this HlaMetadataTableRow row)
+        {
+            return row.GetOrCreateSharedScoringMetadata(ToHlaScoringMetadata);
+        }
+
         // Alas "nameof(T)", which would be compile-time constant, and thus compatible with a switch, doesn't give values that always match with typeof(T).Name
         // So we have to calculate these ourselves.
         private static readonly string SerologyInfoType = GetNeatCSharpName<SerologyScoringInfo>();

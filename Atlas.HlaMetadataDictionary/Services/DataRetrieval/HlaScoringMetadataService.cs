@@ -64,7 +64,7 @@ namespace Atlas.HlaMetadataDictionary.Services.DataRetrieval
 
         protected override IEnumerable<IHlaScoringMetadata> ConvertMetadataRowsToMetadata(IEnumerable<HlaMetadataTableRow> rows)
         {
-            return rows.Select(row => row.ToHlaScoringMetadata());
+            return rows.Select(row => row.ToSharedHlaScoringMetadata());
         }
 
         protected override IHlaScoringMetadata ConsolidateHlaMetadata(
