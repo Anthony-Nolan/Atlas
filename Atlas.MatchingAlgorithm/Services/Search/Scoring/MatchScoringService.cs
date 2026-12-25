@@ -127,6 +127,12 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
 
                 var matchResultsCount = 0;
 
+                // The score of a donor depends only on its typing, the patient and the scoring criteria, so donors with the same typing
+                // share one score object. Do not change a score after it is built: that changes the score of all these donors.
+                // There is no limit on the entries: the caller holds every scored row until ranking, and each entry only points to
+                // a typing and a score that a row already holds.
+                var scoreResultsByTyping = new Dictionary<PhenotypeInfo<string>, ScoreResult>();
+
                 // A hand-written loop instead of await foreach, so the wait for the next match (matching time) is timed apart from scoring.
                 await using var matches = request.MatchResults.GetAsyncEnumerator();
                 while (true)
@@ -151,10 +157,17 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
 
                     distinctDonorPhenotypes.Add(matchResult.DonorInfo.HlaNames);
 
+                    var donorHla = matchResult.DonorInfo.HlaNames;
+                    if (!scoreResultsByTyping.TryGetValue(donorHla, out var scoreResult))
+                    {
+                        scoreResult = await ScoreDonorHlaAgainstPatientMetadata(donorHla, request.ScoringCriteria, patientScoringMetadata);
+                        scoreResultsByTyping.Add(donorHla, scoreResult);
+                    }
+
                     yield return new MatchAndScoreResult
                     {
                         MatchResult = matchResult,
-                        ScoreResult = await ScoreDonorHlaAgainstPatientMetadata(matchResult.DonorInfo.HlaNames, request.ScoringCriteria, patientScoringMetadata)
+                        ScoreResult = scoreResult
                     };
                 }
 
