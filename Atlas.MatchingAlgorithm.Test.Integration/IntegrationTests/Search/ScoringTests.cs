@@ -5,11 +5,15 @@ using Atlas.Client.Models.Common.Results;
 using Atlas.Client.Models.Search.Results.Matching.PerLocus;
 using Atlas.Common.GeneticData;
 using Atlas.Common.Public.Models.GeneticData;
+using Atlas.Common.Public.Models.GeneticData.PhenotypeInfo;
+using Atlas.Common.Public.Models.GeneticData.PhenotypeInfo.TransferModels;
 using Atlas.Common.Test.SharedTestHelpers;
+using Atlas.MatchingAlgorithm.Client.Models.Scoring;
 using Atlas.MatchingAlgorithm.Data.Models.DonorInfo;
 using Atlas.MatchingAlgorithm.Services.ConfigurationProviders.TransientSqlDatabase.RepositoryFactories;
 using Atlas.MatchingAlgorithm.Services.Donors;
 using Atlas.MatchingAlgorithm.Services.Search;
+using Atlas.MatchingAlgorithm.Services.Search.Scoring;
 using Atlas.MatchingAlgorithm.Test.Integration.Resources.TestData;
 using Atlas.MatchingAlgorithm.Test.Integration.TestHelpers;
 using Atlas.MatchingAlgorithm.Test.Integration.TestHelpers.Builders;
@@ -400,11 +404,68 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.Search
 
         #endregion
 
-        private DonorInfoWithExpandedHla BuildTestDonor()
+        #region Donors that share a typing
+
+        [Test]
+        public async Task Search_DonorsShareTyping_EachDonorGetsSameScoreAsSeparateScoringOfItsTyping()
+        {
+            var donorHla = defaultHlaSet.SixLocus_SingleExpressingAlleles;
+            var otherDpb1 = mismatchHlaSet.SixLocus_SingleExpressingAlleles.Dpb1;
+            var donorWithSameTyping = BuildDonor(donorHla);
+            var donorWithOtherDpb1 = BuildDonor(donorHla.SetLocus(Locus.Dpb1, otherDpb1.Position1, otherDpb1.Position2));
+            var donorRepository = DependencyInjection.DependencyInjection.Provider.GetService<IActiveRepositoryFactory>().GetDonorUpdateRepository();
+            await donorRepository.InsertBatchOfDonorsWithExpandedHla(new[] { donorWithSameTyping, donorWithOtherDpb1 }, false);
+
+            var searchRequest = new SearchRequestFromHlasBuilder(
+                    defaultHlaSet.SixLocus_SingleExpressingAlleles,
+                    mismatchHlaSet.SixLocus_SingleExpressingAlleles)
+                .TenOutOfTen()
+                .WithAllLociScored()
+                .Build();
+
+            var results = (await searchService.Search(searchRequest)).ToList();
+
+            var donorScoringService = DependencyInjection.DependencyInjection.Provider.GetService<IDonorScoringService>();
+            foreach (var donor in new[] { testDonor, donorWithSameTyping, donorWithOtherDpb1 })
+            {
+                var expected = await donorScoringService.ScoreDonorHlaAgainstPatientHla(new DonorHlaScoringRequest
+                {
+                    DonorHla = donor.HlaNames.ToPhenotypeInfoTransfer(),
+                    PatientHla = searchRequest.SearchHlaData,
+                    ScoringCriteria = searchRequest.ScoringCriteria
+                });
+                var actual = results.Single(r => r.AtlasDonorId == donor.DonorId).ScoringResult;
+
+                actual.TotalMatchCount.Should().Be(expected.AggregateScoreDetails.MatchCount);
+                actual.PotentialMatchCount.Should().Be(expected.AggregateScoreDetails.PotentialMatchCount);
+                actual.MatchCategory.Should().Be(expected.AggregateScoreDetails.MatchCategory);
+                actual.GradeScore.Should().Be(expected.AggregateScoreDetails.GradeScore);
+                actual.ConfidenceScore.Should().Be(expected.AggregateScoreDetails.ConfidenceScore);
+                actual.TypedLociCountAtScoredLoci.Should().Be(expected.AggregateScoreDetails.TypedLociCount);
+
+                var actualLoci = actual.ScoringResultsByLocus.ToLociInfo();
+                foreach (var locus in EnumStringValues.EnumExtensions.EnumerateValues<Locus>())
+                {
+                    var actualLocus = actualLoci.GetLocus(locus);
+                    var expectedLocus = expected.ScoreDetailsForLocus(locus);
+                    actualLocus.MatchCategory.Should().Be(expectedLocus.MatchCategory);
+                    actualLocus.MismatchDirection.Should().Be(expectedLocus.MismatchDirection);
+                    actualLocus.IsLocusTyped.Should().Be(expectedLocus.IsLocusTyped);
+                    actualLocus.ScoreDetailsAtPositionOne.Should().BeEquivalentTo(expectedLocus.ScoreDetailsAtPosition1);
+                    actualLocus.ScoreDetailsAtPositionTwo.Should().BeEquivalentTo(expectedLocus.ScoreDetailsAtPosition2);
+                }
+            }
+        }
+
+        #endregion
+
+        private DonorInfoWithExpandedHla BuildTestDonor() => BuildDonor(defaultHlaSet.SixLocus_SingleExpressingAlleles);
+
+        private static DonorInfoWithExpandedHla BuildDonor(PhenotypeInfo<string> hlaNames)
         {
             var donorHlaExpander = DependencyInjection.DependencyInjection.Provider.GetService<IDonorHlaExpanderFactory>().BuildForActiveHlaNomenclatureVersion();
 
-            var matchingHlaPhenotype = donorHlaExpander.ExpandDonorHlaAsync(new DonorInfo { HlaNames = defaultHlaSet.SixLocus_SingleExpressingAlleles }).Result.MatchingHla;
+            var matchingHlaPhenotype = donorHlaExpander.ExpandDonorHlaAsync(new DonorInfo { HlaNames = hlaNames }).Result.MatchingHla;
 
             return new DonorInfoWithTestHlaBuilder(DonorIdGenerator.NextId())
                 .WithHla(matchingHlaPhenotype)
