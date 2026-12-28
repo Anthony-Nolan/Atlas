@@ -62,6 +62,7 @@ internal class ScoringCacheProvider : IScoringCacheProvider
 
         underlyingCache = new MemoryCache(new MemoryCacheOptions { SizeLimit = maximumEntries, Clock = clock });
         Cache = new CachingService(new MemoryCacheProvider(underlyingCache));
+        ScoringStageTimings.ScoringCacheEntryCount = () => underlyingCache.Count;
     }
 
     /// <inheritdoc />

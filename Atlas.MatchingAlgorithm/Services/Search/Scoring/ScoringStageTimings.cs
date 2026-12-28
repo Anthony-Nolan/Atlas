@@ -78,6 +78,9 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
         /// <summary>A lookup that takes longer than this is counted as a miss of the HLA Metadata Dictionary's in-memory cache.</summary>
         public static readonly TimeSpan SlowLookupThreshold = TimeSpan.FromMilliseconds(1);
 
+        /// <summary>Reads the number of entries in the scoring cache of this process. The cache provider sets it (ATL-507).</summary>
+        internal static Func<int> ScoringCacheEntryCount { get; set; }
+
         private const double BytesPerMb = 1024 * 1024;
         private static readonly int StageCount = Enum.GetValues<ScoringStage>().Length;
         private static readonly int LocusCount = Enum.GetValues<Locus>().Length;
@@ -214,6 +217,7 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
                 ["TotalMs"] = Elapsed.TotalMilliseconds,
                 ["Rows"] = rows,
                 ["Donors"] = Donors,
+                ["ScoringCacheEntries"] = ScoringCacheEntryCount?.Invoke() ?? 0,
                 ["ManagedHeapMb"] = GC.GetTotalMemory(false) / BytesPerMb,
                 ["WorkingSetMb"] = Environment.WorkingSet / BytesPerMb,
                 ["DistinctDonorPhenotypes"] = distinctDonorPhenotypes,
