@@ -428,19 +428,18 @@ Each donor batch sends one Application Insights event, `Precomputed genotype set
 - Metrics: `DonorCount` (donor inputs), `DonorIdCount` (donors), `PrecomputedCount`, one count for each outcome in the
   table above, and `StoredCount`, `StoreSkippedDonorChanged`, `StoreSkippedDatabaseChanged` (in donors).
 
-Application Insights can sample these events under load (adaptive sampling is on by default in both hosts). A plain sum
-then undercounts, so weight each event by `itemCount` when adding up a search's totals:
+Sampling does not drop this event, so a plain sum of its rows gives a search's totals:
 
 ```kusto
 customEvents
 | where name == "Precomputed genotype sets used"
 | where customDimensions.SearchRequestId == "<search request id>"
 | summarize
-    Batches = sum(itemCount),
-    DonorCount = sum(todouble(customMeasurements.DonorCount) * itemCount),
-    PrecomputedCount = sum(todouble(customMeasurements.PrecomputedCount) * itemCount),
-    NoRow = sum(todouble(customMeasurements.NoRow) * itemCount),
-    NotStoredUnambiguous = sum(todouble(customMeasurements.NotStoredUnambiguous) * itemCount)
+    Batches = count(),
+    DonorCount = sum(todouble(customMeasurements.DonorCount)),
+    PrecomputedCount = sum(todouble(customMeasurements.PrecomputedCount)),
+    NoRow = sum(todouble(customMeasurements.NoRow)),
+    NotStoredUnambiguous = sum(todouble(customMeasurements.NotStoredUnambiguous))
 ```
 
 ## Precomputed patient genotype set (search)

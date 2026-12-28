@@ -80,6 +80,10 @@ internal class FunctionAppDependencyInjectionTests
     private static IEnumerable<TestCaseData> HaplotypeFrequencySetImportApps() =>
         FunctionApps().Where(testCase => testCase.Arguments[0] is FunctionApp { Name: "MatchPrediction" });
 
+    /// <summary>The apps that run match prediction batches, and so send the "Precomputed genotype sets used" event.</summary>
+    private static IEnumerable<TestCaseData> MatchPredictionBatchApps() =>
+        FunctionApps().Where(testCase => testCase.Arguments[0] is FunctionApp { Name: "Functions" });
+
     [TestCaseSource(nameof(FunctionApps))]
     public void ServiceProvider_IsValid(FunctionApp app)
     {
@@ -254,6 +258,20 @@ internal class FunctionAppDependencyInjectionTests
         var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
 
         initializers.Should().ContainSingle(initializer => initializer is HaplotypeFrequencySetImportEventsTelemetryInitializer);
+    }
+
+    /// <summary>
+    /// Without the initializer, sampling can drop the "Precomputed genotype sets used" event, which is the only record of whether a batch
+    /// used the stored genotype sets.
+    /// </summary>
+    [TestCaseSource(nameof(MatchPredictionBatchApps))]
+    public void TelemetryConfiguration_OfMatchPredictionBatchApp_HasThePrecomputedGenotypeSetsUsedInitializer(FunctionApp app)
+    {
+        using var host = BuildHost(app);
+
+        var initializers = host.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
+
+        initializers.Should().ContainSingle(initializer => initializer is PrecomputedGenotypeSetsUsedTelemetryInitializer);
     }
 
     private static IHost BuildHost(FunctionApp app, Action<Dictionary<string, string?>>? changeSettings = null) =>
