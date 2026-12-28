@@ -83,14 +83,15 @@ namespace Atlas.MatchingAlgorithm.Test.Services.Search.Scoring
             using var collection = Begin();
             CountAntigenMatchCalculation();
 
-            collection.Timings.Send(logger, "Search", 4, new[] { Locus.A, Locus.B });
+            collection.Timings.Send(logger, "Search", 7, 4, new[] { Locus.A, Locus.B });
 
             logger.Received(1).SendEvent(
                 "Scoring timings",
                 LogLevel.Info,
                 Arg.Is<Dictionary<string, string>>(p => p["Path"] == "Search" && p["LociToScore"] == "A,B"),
                 Arg.Is<Dictionary<string, double>>(m =>
-                    m["DistinctDonorPhenotypes"] == 4
+                    m["Rows"] == 7
+                    && m["DistinctDonorPhenotypes"] == 4
                     && m["AntigenMatchCalculations"] == 1
                     && m.ContainsKey("StageMatchStreamWaitMs")
                     && m.ContainsKey("SlowLookupsDpb1")));

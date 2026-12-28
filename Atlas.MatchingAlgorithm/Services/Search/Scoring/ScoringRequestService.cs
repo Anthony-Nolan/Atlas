@@ -74,7 +74,7 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
             }
 
             logger.SendTrace($"Scoring a batch of {donorPhenotypeMapping.Count} donors has finished", LogLevel.Info);
-            collection.Timings.Send(logger, "Batch", distinctDonorPhenotypes.Count, batchScoringRequest.ScoringCriteria.LociToScore);
+            collection.Timings.Send(logger, "Batch", donorPhenotypeMapping.Count, distinctDonorPhenotypes.Count, batchScoringRequest.ScoringCriteria.LociToScore);
 
             return donorScoringResults;
         }

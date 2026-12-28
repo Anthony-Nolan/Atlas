@@ -79,7 +79,7 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
                     ranked = rankingService.RankSearchResults(reifiedScoredResults).ToList();
                 }
 
-                collection.Timings.Send(searchLogger, "Search", distinctDonorPhenotypes.Count, request.ScoringCriteria.LociToScore);
+                collection.Timings.Send(searchLogger, "Search", reifiedScoredResults.Count, distinctDonorPhenotypes.Count, request.ScoringCriteria.LociToScore);
                 return ranked;
             }
         }

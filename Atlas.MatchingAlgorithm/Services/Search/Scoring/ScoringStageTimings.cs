@@ -78,6 +78,7 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
         /// <summary>A lookup that takes longer than this is counted as a miss of the HLA Metadata Dictionary's in-memory cache.</summary>
         public static readonly TimeSpan SlowLookupThreshold = TimeSpan.FromMilliseconds(1);
 
+        private const double BytesPerMb = 1024 * 1024;
         private static readonly int StageCount = Enum.GetValues<ScoringStage>().Length;
         private static readonly int LocusCount = Enum.GetValues<Locus>().Length;
         private static readonly int KindCount = Enum.GetValues<DonorTypingKind>().Length;
@@ -201,14 +202,20 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
         /// Sends the unsampled "Scoring timings" event. The matching Functions app excludes events from adaptive sampling
         /// (host.json), so every event is kept.
         /// </summary>
-        public void Send(IAtlasLogger logger, string path, int distinctDonorPhenotypes, IEnumerable<Locus> lociToScore)
+        /// <param name="rows">
+        /// The donors in the request. <see cref="Donors"/> counts only the donors that were scored, so it is lower when donors share a score.
+        /// </param>
+        public void Send(IAtlasLogger logger, string path, int rows, int distinctDonorPhenotypes, IEnumerable<Locus> lociToScore)
         {
             static double Ms(long t) => TimeSpan.FromTicks(t).TotalMilliseconds;
 
             var metrics = new Dictionary<string, double>
             {
                 ["TotalMs"] = Elapsed.TotalMilliseconds,
+                ["Rows"] = rows,
                 ["Donors"] = Donors,
+                ["ManagedHeapMb"] = GC.GetTotalMemory(false) / BytesPerMb,
+                ["WorkingSetMb"] = Environment.WorkingSet / BytesPerMb,
                 ["DistinctDonorPhenotypes"] = distinctDonorPhenotypes,
                 ["GradeCalculations"] = GradeCalculations,
                 ["ConfidenceCalculations"] = ConfidenceCalculations,
