@@ -9,12 +9,10 @@ using Atlas.Common.ApplicationInsights.Timing;
 using Atlas.Common.Public.Models.GeneticData;
 using Atlas.Common.Public.Models.GeneticData.PhenotypeInfo.TransferModels;
 using Atlas.Common.Public.Models.MatchPrediction;
-using Atlas.Functions.Settings;
 using Atlas.MatchPrediction.ExternalInterface;
 using Atlas.MatchPrediction.ExternalInterface.Models.MatchProbability;
 using Atlas.MatchPrediction.Services.Precompute;
 using EnumStringValues;
-using Microsoft.Extensions.Options;
 
 namespace Atlas.Functions.Services
 {
@@ -26,7 +24,7 @@ namespace Atlas.Functions.Services
         /// </summary>
         Task<IEnumerable<MultipleDonorMatchProbabilityInput>> BuildMatchPredictionInputs(
             ResultSet<MatchingAlgorithmResult> matchingResultSet,
-            int? batchSizeOverride = null);
+            int batchSize);
     }
 
     internal class MatchPredictionInputBuilder : IMatchPredictionInputBuilder
@@ -34,24 +32,21 @@ namespace Atlas.Functions.Services
         private readonly IAtlasLogger logger;
         private readonly IDonorInputBatcher donorInputBatcher;
         private readonly IPatientGenotypeSetWarmer patientGenotypeSetWarmer;
-        private readonly int matchPredictionBatchSize;
 
         public MatchPredictionInputBuilder(
             ISearchLogger<SearchLoggingContext> logger,
             IDonorInputBatcher donorInputBatcher,
-            IPatientGenotypeSetWarmer patientGenotypeSetWarmer,
-            IOptions<OrchestrationSettings> orchestrationSettings)
+            IPatientGenotypeSetWarmer patientGenotypeSetWarmer)
         {
             this.logger = logger;
             this.donorInputBatcher = donorInputBatcher;
             this.patientGenotypeSetWarmer = patientGenotypeSetWarmer;
-            matchPredictionBatchSize = orchestrationSettings.Value.MatchPredictionBatchSize;
         }
 
         /// <inheritdoc />
         public async Task<IEnumerable<MultipleDonorMatchProbabilityInput>> BuildMatchPredictionInputs(
             ResultSet<MatchingAlgorithmResult> matchingResultSet,
-            int? batchSizeOverride = null)
+            int batchSize)
         {
             using (logger.RunTimed($"Building match prediction inputs: {matchingResultSet.SearchRequestId}"))
             {
@@ -62,7 +57,7 @@ namespace Atlas.Functions.Services
                 // donors there are no batches to use the set, so the warm step only logs that it was skipped.
                 nonDonorInput.PatientGenotypeSetKey = await patientGenotypeSetWarmer.Warm(nonDonorInput, hasDonors: donorInputs.Count > 0);
 
-                return donorInputBatcher.BatchDonorInputs(nonDonorInput, donorInputs, batchSizeOverride > 0 ? batchSizeOverride.Value : matchPredictionBatchSize).ToList();
+                return donorInputBatcher.BatchDonorInputs(nonDonorInput, donorInputs, batchSize).ToList();
             }
         }
 

@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### 4.3.0
+* BREAKING CHANGE: `SearchRequest.ParallelMatchPrediction` is removed. Match prediction always runs on the parallel path. Remove the property from code that sets it. The Atlas Public API still accepts a request that has the field, from a client that uses an older version of this package, and ignores it.
 * Documentation only, the model does not change: when `SearchRequest.UsePrecomputedGenotypeSets` is `null`, the Atlas Public API now sets it to the value of its setting `AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets`, which is now `true` by default. The setting `AtlasFunction:Search:UsePrecomputedGenotypeSetsRequestPercentage` is removed.
 
 ### 4.1.0

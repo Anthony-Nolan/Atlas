@@ -97,7 +97,6 @@ resource "azurerm_windows_function_app" "atlas_function" {
     "AtlasFunction:AzureStorage:MatchPredictionRequestsBlobContainer"     = module.match_prediction.storage.match_prediction_requests_container_name
     "AtlasFunction:AzureStorage:MatchPredictionResultsBlobContainer"      = module.match_prediction.storage.match_prediction_results_container_name
     "AtlasFunction:AzureStorage:MatchPredictionDownloadBatchSize"         = var.MATCH_PREDICTION_DOWNLOAD_BATCH_SIZE
-    "AtlasFunction:AzureStorage:MatchPredictionProcessingBatchSize"       = var.MATCHING_PREDICTION_PROCESSING_BATCH_SIZE
     "AtlasFunction:AzureStorage:ShouldBatchResults"                       = var.SHOULD_BATCH_RESULTS
 
     "AtlasFunction:MessagingServiceBus:ConnectionString"                           = local.kv_ref["servicebus-read-write-connection-string"]
@@ -112,7 +111,6 @@ resource "azurerm_windows_function_app" "atlas_function" {
     "AtlasFunction:MessagingServiceBus:ParallelMatchPredictionRequestsTopic"       = module.match_prediction.service_bus.parallel_match_prediction_requests_topic.name
     "AtlasFunction:MessagingServiceBus:ParallelMatchPredictionResultsTopic"        = module.match_prediction.service_bus.parallel_match_prediction_results_topic.name
     "AtlasFunction:MessagingServiceBus:ParallelMatchPredictionResultsSubscription" = module.match_prediction.service_bus.parallel_match_prediction_results_aggregator_subscription.name
-    "AtlasFunction:Orchestration:MatchPredictionBatchSize"                         = var.ORCHESTRATION_MATCH_PREDICTION_BATCH_SIZE
     "AtlasFunction:Orchestration:ParallelMatchPredictionBatchSize"                 = var.ORCHESTRATION_PARALLEL_MATCH_PREDICTION_BATCH_SIZE
     "AtlasFunction:Orchestration:ParallelFinalisationCronSchedule"                 = var.ORCHESTRATION_PARALLEL_FINALISATION_CRON_SCHEDULE
     "AtlasFunction:Orchestration:ParallelBatchCleanupCronSchedule"                 = var.ORCHESTRATION_PARALLEL_BATCH_CLEANUP_CRON_SCHEDULE
@@ -268,7 +266,6 @@ resource "azurerm_windows_function_app" "atlas_public_api_function" {
     "WEBSITE_SKIP_CONTENTSHARE_VALIDATION"     = "1"
 
     "AutoMapper:LicenseKey"                                  = local.automapper_license_key_kv_ref
-    "AtlasFunction:Search:DefaultParallelMatchPrediction"    = var.DEFAULT_PARALLEL_MATCH_PREDICTION
     "AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets" = var.DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS
 
     "MatchingAlgorithmFunction:BaseUrl" = module.matching_algorithm.function_app.base_url

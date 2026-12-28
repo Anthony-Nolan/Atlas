@@ -955,23 +955,18 @@ If a search has not yet returned results after a reasonable period of time, ther
     * Note that messages leaving this subscription do *NOT* indicate that they have completed match prediction - just that match prediction has begun
   * Is match prediction still ongoing?
     * We have a few options available to help track match prediction:
-      * Durable Functions Storage
-        * Match Prediction horizontal scaling is managed by the Azure Durable Functions framework - we can look at the azure storage account used to drive this process, but cannot guarantee that this structure will stay the same with future updates
-          * In the `<env>atlasdurablefunc` storage account: 
-            * `AzureFunctionsHubInstances` will contain a row per orchestrator function, with a `RunTimeStatus` - this status can be used to identify orchestrator functions that are still in progress
-            * In the `atlasfunctionshub-workitems` queue, any items in this queue indicate work is still being performed by durable functions
-      * Results Files
-        * Each donor will have a unique match prediction output, written to `<env>atlasstorage/match-prediction-results`. 
-        * The matching algorithm output message will contain a number of donors matched in the search
-        * You can compare the number of donors expected to be returned, to the number of results files in the folder for your search request
-        * If the number of results files is increasing over time, this indicates match prediction is still ongoing
+      * Match prediction database
+        * `[MatchPrediction].[ParallelMatchPredictionRuns]` has a row for each search, with its status and its number of batches. `[MatchPrediction].[ParallelMatchPredictionBatches]` has a row for each batch, with its `BatchStatus`.
+        * If the number of batches that are not `Requested` is increasing over time, match prediction is still ongoing.
+      * Service Bus
+        * The messages in the `match-prediction` subscription of the `parallel-match-prediction-requests` topic are the batches that the match prediction worker has not finished.
       * AI Logs
         * Match prediction will log, as `traces`, multiple stages of the process, in addition to the trace logs written by the functions framework itself
-    * If it appears that the match prediction functions app is continuously starting batches of donors, but never finishing them, it is possible that the functions app is running on a service plan without enough memory to handle the prediction work (this will be 
-    more likely in scenarios with very ambiguous patients/donors, or if the match prediction _batch size_ or _number of concurrent activity functions per instance_ are set too high.)
-      * If you're seeing such behaviour, try: 
-        * (a) reducing the number of concurrent activity functions
-        * (b) increasing the amount of memory available by scaling up the app service plan
+    * If batches are started again and again but do not finish, the match prediction worker (Container App) may not have enough memory. This is more likely with very ambiguous patients or donors.
+      * If you're seeing such behaviour, try:
+        * (a) reducing `MATCH_PREDICTION_CONTAINER_REQUESTS_MAX_PARALLELISM`, the number of donors that a replica computes at the same time
+        * (b) reducing the batch size, `ORCHESTRATION_PARALLEL_MATCH_PREDICTION_BATCH_SIZE`
+        * (c) increasing the memory of the container app
 
 ### Replaying a dead-lettered match prediction batch
 
@@ -1046,9 +1041,8 @@ again, on the results that its matching already uploaded.
 `[RepeatSearch].[RepeatSearchHistoryRecords]` (setting `Rerun:RepeatSearchConnectionString`):
 - No history row: it sends the request again, and prints "re-submitting repeat ...: request sent again".
 - A history row: it does not send the request. It finds the matching results notification of the repeat search in the
-  `audit` subscription of `repeat-search-matching-results-ready` and sends a copy to the topic, with
-  `SearchRequest.ParallelMatchPrediction` set to the `--forced-parallel` value. It prints "... matching results
-  notification ... sent again ...". Match prediction runs again on the results that the matching of the repeat search
+  `audit` subscription of `repeat-search-matching-results-ready` and sends an unchanged copy to the topic. It prints
+  "... matching results notification ... sent again ...". Match prediction runs again on the results that the matching of the repeat search
   uploaded, and the consumer gets the results after the earlier failure notification.
 - A history row, but the notification is no longer in `audit`: it sends nothing, and prints "SKIPPED repeat ...". This
   repeat search cannot be rerun automatically. Tell the consumer that the repeat search failed and will not send results.
@@ -1059,10 +1053,8 @@ again, on the results that its matching already uploaded.
 At the end it prints how many repeat searches had their request sent again, their notification sent again, or were
 skipped.
 
-The manual steps below do the same as the utility for one repeat search, with one difference: a copy that is sent
-unchanged keeps the `SearchRequest.ParallelMatchPrediction` value of the first run, and match prediction chooses its path
-from this value. Use the steps when you cannot run the utility. The `audit` subscription keeps messages for a limited time
-only, so if the utility skipped the repeat search, these steps will not find the notification either:
+The manual steps below do the same as the utility for one repeat search. Use the steps when you cannot run the
+utility. The `audit` subscription keeps messages for a limited time only, so if the utility skipped the repeat search, these steps will not find the notification either:
 1. Check that the repeat search has a history row:
    ```sql
    SELECT * FROM [RepeatSearch].[RepeatSearchHistoryRecords] WHERE RepeatSearchRequestId = '<repeat search id>';

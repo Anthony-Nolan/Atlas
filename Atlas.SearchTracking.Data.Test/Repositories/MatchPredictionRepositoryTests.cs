@@ -69,7 +69,7 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
         [TestCase(true)]
         [TestCase(false)]
         [TestCase(null)]
-        public async Task TrackMatchPredictionStartedEvent_SavesTheParallelAndPrecomputedMethods(bool? isPrecomputedMatchPrediction)
+        public async Task TrackMatchPredictionStartedEvent_SavesThePrecomputedMethodAndAlwaysParallel(bool? isPrecomputedMatchPrediction)
         {
             const int expectedSearchRequestId = 1;
             var matchPredictionStartedEvent = new MatchPredictionStartedEvent
@@ -77,7 +77,6 @@ namespace Atlas.SearchTracking.Data.Test.Repositories
                 SearchIdentifier = new Guid("aaaaaaaa-bbbb-cccc-dddd-000000000000"),
                 InitiationTimeUtc = defaultMatchPrediction.InitiationTimeUtc,
                 StartTimeUtc = defaultMatchPrediction.StartTimeUtc,
-                IsParallelMatchPrediction = true,
                 IsPrecomputedMatchPrediction = isPrecomputedMatchPrediction
             };
 

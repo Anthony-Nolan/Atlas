@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 4.3.0
+* No schema change. `SearchRequestMatchPredictions.IsParallelMatchPrediction` is always `true` for new rows: parallel match prediction is the only path (ATL-664).
+  The `MatchPredictionStarted` event no longer has this value. Older rows keep their value, and `false` means that the search ran on the removed sequential path.
+* The stages `PrepareMatchPredictionBatches`, `RunMatchPredictionAlgorithm` and `PersistSearchResults` are no longer written to the `FailureInfo_Stage` columns. Older rows keep them.
+
 ## 4.2.0
 * Added the nullable column `FailureInfo_Stage` (`nvarchar(50)`) next to each `FailureInfo_Type` column: `SearchRequests.MatchingAlgorithm_FailureInfo_Stage`,
   `SearchRequests.MatchPrediction_FailureInfo_Stage`, `SearchRequestMatchPredictions.FailureInfo_Stage` and `SearchRequestMatchingAlgorithmAttempts.FailureInfo_Stage`.

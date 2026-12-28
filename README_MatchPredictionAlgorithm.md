@@ -9,7 +9,7 @@ The solution is split across multiple projects:
 - Atlas.MatchPrediction.Data
   - Data access layer - manages the data schema (via EF code first), and access of said data via Dapper
 - Atlas.MatchPrediction.Functions
-  - **WARNING** This functions app does not actually run match prediction in a search request - instead that is performed by `Atlas.Functions` in the durable functions layer
+  - **WARNING** This functions app does not actually run match prediction in a search request - instead `Atlas.Functions` prepares and dispatches the batches of the search, `Atlas.MatchPrediction.Worker` runs them, and `Atlas.Functions` combines the results
   - This functions app provides import functionality for HF sets
   - It also exposes a HTTP endpoint intended for manual debugging/support of the match prediction algorithm and its component stages - not intended for production use while running searches.
 - Atlas.MatchPrediction.Test
@@ -316,8 +316,8 @@ space: the sets that are not stored are the smallest ones.
 
 ### Switching it on and off
 The Atlas Public API (`Atlas.Functions.PublicApi`) chooses the method once for each search, when it accepts the
-search (ATL-535). It writes the choice to `SearchRequest.UsePrecomputedGenotypeSets`. Match prediction (both the
-sequential and the parallel path) only reads that value, and has no setting of its own. One Public API setting, the
+search (ATL-535). It writes the choice to `SearchRequest.UsePrecomputedGenotypeSets`. Match prediction
+only reads that value, and has no setting of its own. One Public API setting, the
 switch `AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets`, gives the value. It is `true` by default.
 
 | Switch | Search with `UsePrecomputedGenotypeSets` null | `true` | `false` |
@@ -343,7 +343,7 @@ switch `AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets`, gives the value
 - When the precomputed path is off for a search, nothing stored is read, trusted or written: every donor runs the
   complete live pipeline.
 - Search Tracking saves the method of each search in `SearchRequestMatchPredictions.IsPrecomputedMatchPrediction`,
-  next to `IsParallelMatchPrediction`.
+  next to `IsParallelMatchPrediction`, which is always `true` from version 4.3.
 - The standalone match prediction endpoint (`Atlas.MatchPrediction.Functions`) always computes live. It has no access
   to the transient databases, and it does not send the logging event below.
 
@@ -449,8 +449,8 @@ N times. Instead, the patient's set is stored once per search, and each batch de
 request value and database rules as the donor sets above.
 
 ### The warm step, once per search
-Before the batches are uploaded, `Atlas.Functions` (`MatchPredictionInputBuilder`, for both the sequential and the
-parallel path, and for repeat search) runs `PatientGenotypeSetWarmer`:
+Before the batches are uploaded, `Atlas.Functions` (`MatchPredictionInputBuilder`, for searches and
+repeat searches) runs `PatientGenotypeSetWarmer`:
 1. If matching found no donors, it stops: there are no batches to use the set. A repeat search often has no new
    donors. If the precomputed path is off for the search (the table above), it stops too.
 2. It finds the patient's haplotype frequency set, with the same lookup the live path uses.
@@ -458,7 +458,7 @@ parallel path, and for repeat search) runs `PatientGenotypeSetWarmer`:
    and frequency set has, so the two share one stored row.
 4. If a row with the key is stored, it uses it (`Hit`). Otherwise it computes the set exactly as a batch would, and
    stores it (`Created`).
-5. It puts the key on the search's request, so every batch input carries it (`PatientGenotypeSetKey`). The parallel
+5. It puts the key on the search's request, so every batch input carries it (`PatientGenotypeSetKey`). The
    Worker reads it from the batch blob.
 
 Only a `SubjectGenotypeSetValues` row is written; a patient never gets a `DonorSubjectGenotypeSets` row. The step is
@@ -653,7 +653,7 @@ each lookup with a single-row Table Storage read. A new worker replica starts co
 from the cache once a day. In one DEV test, this meant about 240k single-row reads on the small g group tables alone.
 
 So each search batch warms the dictionary tables match prediction reads before its patient and donors run
-(`IMatchPredictionCacheWarmer`, on both the durable and the parallel path; `IHlaMetadataCacheControl.PreWarmMatchPredictionCaches`:
+(`IMatchPredictionCacheWarmer`; `IHlaMetadataCacheControl.PreWarmMatchPredictionCaches`:
 allele names, allele groups, small g groups, and the G group and small g group to P group lookups). It warms the
 nomenclature version of each haplotype frequency set the batch's patient and donors use, and the search's matching
 version. So a process loads only the versions it needs.

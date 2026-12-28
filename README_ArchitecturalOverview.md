@@ -85,7 +85,7 @@ These models were originally part of the main `Atlas.Common` project, but were m
 
 Top level functions app, responsible for: 
 - Running MAC import 
-- Orchestrating match prediction for finished matching results
+- Orchestrating match prediction for finished matching results: it dispatches the batches to the match prediction worker (`Atlas.MatchPrediction.Worker`, a Container App), then combines their results
 
 ### Atlas.Functions.PublicApi
 

@@ -19,14 +19,8 @@ namespace Atlas.Functions.Services
 {
     public interface IResultsCombiner
     {
-        Task<IEnumerable<SearchResult>> CombineResults(
-            string searchRequestId,
-            IEnumerable<MatchingAlgorithmResult> matchingAlgorithmResults,
-            IReadOnlyDictionary<int, string> matchPredictionResultLocations);
-
         /// <summary>
         /// Combines matching results with already-downloaded match prediction results (keyed by Atlas donor id).
-        /// Used by the parallel path.
         /// </summary>
         IEnumerable<SearchResult> CombineResults(
             string searchRequestId,
@@ -93,24 +87,6 @@ namespace Atlas.Functions.Services
         }
 
         /// <inheritdoc />
-        public async Task<IEnumerable<SearchResult>> CombineResults(
-            string searchRequestId,
-            IEnumerable<MatchingAlgorithmResult> matchingAlgorithmResults,
-            IReadOnlyDictionary<int, string> matchPredictionResultLocations)
-        {
-            using (logger.RunTimed($"Combine search results: {searchRequestId}"))
-            {
-                var matchPredictionResults = await DownloadMatchPredictionResults(matchPredictionResultLocations);
-                return matchingAlgorithmResults.Select(r => new SearchResult
-                {
-                    DonorCode = r.MatchingDonorInfo.ExternalDonorCode,
-                    MatchingResult = r,
-                    MatchPredictionResult = matchCategoryService.ReOrientatePositionalMatchCategories(matchPredictionResults[r.AtlasDonorId], r.ScoringResult)
-                });
-            }
-        }
-
-        /// <inheritdoc />
         public IEnumerable<SearchResult> CombineResults(
             string searchRequestId,
             IEnumerable<MatchingAlgorithmResult> matchingAlgorithmResults,
@@ -152,16 +128,6 @@ namespace Atlas.Functions.Services
                     });
 
                 return merged;
-            }
-        }
-
-        private async Task<Dictionary<int, MatchProbabilityResponse>> DownloadMatchPredictionResults(
-            IReadOnlyDictionary<int, string> matchPredictionResultLocations)
-        {
-            using (logger.RunTimed("Download match prediction algorithm results"))
-            {
-                logger.SendTrace($"{matchPredictionResultLocations.Count} donor results to download");
-                return await blobDownloader.DownloadMultipleBlobs<MatchProbabilityResponse>(matchPredictionResultsContainer, matchPredictionResultLocations, matchPredictionDownloadBatchSize);
             }
         }
     }
