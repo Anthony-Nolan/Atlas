@@ -192,30 +192,27 @@ namespace Atlas.RepeatSearch.Services.ResultSetTracking
         }
 
         /// <summary>
-        /// Reads only the donor codes: one batch file at a time for batched results, or as a stream for a single results file.
+        /// Reads only the donor codes, one batch file at a time. Matching results are always written to a batch folder,
+        /// so a notification that has results but no batch folder is an error.
         /// </summary>
         private async IAsyncEnumerable<string> ReadDonorCodes(MatchingResultsNotification notification)
         {
-            if (notification.ResultsBatched && !string.IsNullOrEmpty(notification.BatchFolderName))
+            if (!notification.ResultsBatched || string.IsNullOrWhiteSpace(notification.BatchFolderName))
             {
-                var files = blobDownloader.DownloadFolderContentsFileByFile<DonorCodeOnlyResult>(
-                    notification.BlobStorageContainerName, notification.BatchFolderName);
-
-                await foreach (var results in files)
-                {
-                    foreach (var result in results)
-                    {
-                        yield return result.DonorCode;
-                    }
-                }
-
-                yield break;
+                throw new InvalidOperationException(
+                    $"Matching results notification for search {notification.SearchRequestId} has {notification.NumberOfResults} results " +
+                    "but no BatchFolderName");
             }
 
-            await using var stream = await blobDownloader.OpenRead(notification.BlobStorageContainerName, notification.ResultsFileName);
-            await foreach (var donorCode in DonorCodeStreamReader.ReadDonorCodes(stream))
+            var files = blobDownloader.DownloadFolderContentsFileByFile<DonorCodeOnlyResult>(
+                notification.BlobStorageContainerName, notification.BatchFolderName);
+
+            await foreach (var results in files)
             {
-                yield return donorCode;
+                foreach (var result in results)
+                {
+                    yield return result.DonorCode;
+                }
             }
         }
     }

@@ -69,10 +69,10 @@ namespace Atlas.Functions.Test.Services
             resultsCombiner = Substitute.For<IResultsCombiner>();
             searchResultsBlobUploader = Substitute.For<ISearchResultsBlobStorageClient>();
 
-            completionService = CreateCompletionService(new AzureStorageSettings());
+            completionService = CreateCompletionService();
         }
 
-        private ParallelMatchPredictionCompletionService CreateCompletionService(AzureStorageSettings azureStorageSettings)
+        private ParallelMatchPredictionCompletionService CreateCompletionService()
         {
             return new ParallelMatchPredictionCompletionService(
                 repository,
@@ -83,7 +83,7 @@ namespace Atlas.Functions.Test.Services
                 trackingDispatcher,
                 notificationSender,
                 Substitute.For<ISearchLogger<SearchLoggingContext>>(),
-                Options.Create(azureStorageSettings),
+                Options.Create(new AzureStorageSettings()),
                 Options.Create(new OrchestrationSettings())
             );
         }
@@ -377,7 +377,6 @@ namespace Atlas.Functions.Test.Services
         }
 
         [TestCase(true)]
-        [TestCase(false)]
         public async Task FinaliseRun_WithTwelveBatchedMatchingFiles_KeepsReadOrderInFinalResults(bool finalResultsBatched)
         {
             const int fileCount = 12;
@@ -397,7 +396,7 @@ namespace Atlas.Functions.Test.Services
                 .Returns(call => call.ArgAt<IEnumerable<MatchingAlgorithmResult>>(1)
                     .Select(r => new SearchResult { MatchingResult = r })
                     .ToList());
-            var service = CreateCompletionService(new AzureStorageSettings { ShouldBatchResults = finalResultsBatched });
+            var service = CreateCompletionService();
 
             await service.FinaliseRun(runId);
 

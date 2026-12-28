@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using Atlas.Client.Models.Search.Results.Matching;
 using Atlas.Common.ApplicationInsights;
@@ -15,7 +13,6 @@ using Atlas.RepeatSearch.Services.ResultSetTracking;
 using Atlas.RepeatSearch.Test.TestHelpers.Builders;
 using AutoFixture;
 using AwesomeAssertions;
-using Newtonsoft.Json;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NUnit.Framework;
@@ -69,12 +66,15 @@ namespace Atlas.RepeatSearch.Test.Services.ResultSetTracking
         }
 
         [Test]
-        public async Task StoreOriginalSearchResults_ForSingleResultsFile_StreamsDonorCodesInChunksThenCompletesSet()
+        public async Task StoreOriginalSearchResults_ForBatchedResults_ReadsBatchFilesInChunksThenCompletesSet()
         {
             var donorCodes = fixture.CreateMany<string>(3).ToList();
-            SetUpResultsFile(donorCodes);
+            blobDownloader.DownloadFolderContentsFileByFile<DonorCodeOnlyResult>(container, batchFolderName)
+                .Returns(ToAsyncEnumerable(
+                    ToResults(donorCodes.Take(1)),
+                    ToResults(donorCodes.Skip(1))));
 
-            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: false));
+            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: true));
 
             insertedChunks.Should().BeEquivalentTo(
                 new[] { new[] { donorCodes[0], donorCodes[1] }, new[] { donorCodes[2] } }, o => o.WithStrictOrdering());
@@ -88,34 +88,15 @@ namespace Atlas.RepeatSearch.Test.Services.ResultSetTracking
         }
 
         [Test]
-        public async Task StoreOriginalSearchResults_ForBatchedResults_ReadsBatchFilesInChunksThenCompletesSet()
-        {
-            var donorCodes = fixture.CreateMany<string>(3).ToList();
-            blobDownloader.DownloadFolderContentsFileByFile<DonorCodeOnlyResult>(container, batchFolderName)
-                .Returns(ToAsyncEnumerable(
-                    ToResults(donorCodes.Take(1)),
-                    ToResults(donorCodes.Skip(1))));
-
-            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: true));
-
-            insertedChunks.Should().BeEquivalentTo(
-                new[] { new[] { donorCodes[0], donorCodes[1] }, new[] { donorCodes[2] } }, o => o.WithStrictOrdering());
-            await blobDownloader.DidNotReceiveWithAnyArgs().OpenRead(default, default);
-            await canonicalResultSetRepository.Received(1).CompleteResultSet(claim);
-        }
-
-        [Test]
         public async Task StoreOriginalSearchResults_WhenSetIsAlreadyComplete_DoesNotReadOrInsert()
         {
             canonicalResultSetRepository.StartStoringResultSet(default).ReturnsForAnyArgs((CanonicalResultSetStoreClaim)null);
             canonicalResultSetRepository.GetCanonicalResultSetSummary(searchRequestId)
                 .Returns(new CanonicalResultSet { Status = CanonicalResultSetStatus.Complete });
 
-            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: false));
+            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: true));
 
-            await blobDownloader.DidNotReceiveWithAnyArgs().OpenRead(default, default);
-            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().AddResultsChunk(default, default);
-            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().CompleteResultSet(default);
+            await AssertNothingReadOrWritten();
         }
 
         [TestCase(CanonicalResultSetStatus.Deleting)]
@@ -126,12 +107,10 @@ namespace Atlas.RepeatSearch.Test.Services.ResultSetTracking
             canonicalResultSetRepository.GetCanonicalResultSetSummary(searchRequestId)
                 .Returns(new CanonicalResultSet { Status = status });
 
-            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: false));
+            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: true));
 
             await act.Should().NotThrowAsync();
-            await blobDownloader.DidNotReceiveWithAnyArgs().OpenRead(default, default);
-            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().AddResultsChunk(default, default);
-            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().CompleteResultSet(default);
+            await AssertNothingReadOrWritten();
             logger.Received(1).SendTrace(
                 Arg.Is<string>(m => m.Contains(searchRequestId)),
                 LogLevel.Warn,
@@ -144,40 +123,56 @@ namespace Atlas.RepeatSearch.Test.Services.ResultSetTracking
             canonicalResultSetRepository.StartStoringResultSet(default).ReturnsForAnyArgs((CanonicalResultSetStoreClaim)null);
             canonicalResultSetRepository.GetCanonicalResultSetSummary(searchRequestId).Returns(null as CanonicalResultSet);
 
-            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: false));
+            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: true));
 
             (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain(searchRequestId);
-            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().AddResultsChunk(default, default);
-            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().CompleteResultSet(default);
+            await AssertNothingReadOrWritten();
         }
 
         [Test]
         public async Task StoreOriginalSearchResults_WithNoResults_CompletesEmptySetWithoutReading()
         {
-            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(0, batched: false));
+            var notification = BuildNotification(0, batched: true);
+            notification.BatchFolderName = null;
 
-            await blobDownloader.DidNotReceiveWithAnyArgs().OpenRead(default, default);
+            await originalSearchResultSetTracker.StoreOriginalSearchResults(notification);
+
+            blobDownloader.DidNotReceiveWithAnyArgs()
+                .DownloadFolderContentsFileByFile<DonorCodeOnlyResult>(default, default);
             await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().AddResultsChunk(default, default);
             await canonicalResultSetRepository.Received(1).CompleteResultSet(claim);
         }
 
         [Test]
-        public async Task StoreOriginalSearchResults_WhenFileHasFewerDonorsThanNotification_ThrowsAndDoesNotCompleteSet()
+        public async Task StoreOriginalSearchResults_WhenBatchFilesHaveFewerDonorsThanNotification_ThrowsAndDoesNotCompleteSet()
         {
-            SetUpResultsFile(fixture.CreateMany<string>(2));
+            SetUpBatchedResults(fixture.CreateMany<string>(2));
 
-            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: false));
+            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: true));
 
             await act.Should().ThrowAsync<InvalidOperationException>();
+            await canonicalResultSetRepository.Received().AddResultsChunk(claim, Arg.Any<IReadOnlyCollection<string>>());
+            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().CompleteResultSet(default);
+        }
+
+        [Test]
+        public async Task StoreOriginalSearchResults_WhenBatchFilesHaveMoreDonorsThanNotification_ThrowsAndDoesNotCompleteSet()
+        {
+            SetUpBatchedResults(fixture.CreateMany<string>(4));
+
+            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: true));
+
+            await act.Should().ThrowAsync<InvalidOperationException>();
+            await canonicalResultSetRepository.Received().AddResultsChunk(claim, Arg.Any<IReadOnlyCollection<string>>());
             await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().CompleteResultSet(default);
         }
 
         [Test]
         public async Task StoreOriginalSearchResults_SendsStoredEventWithCounts()
         {
-            SetUpResultsFile(fixture.CreateMany<string>(3));
+            SetUpBatchedResults(fixture.CreateMany<string>(3));
 
-            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: false));
+            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: true));
 
             logger.Received(1).SendEvent(
                 OriginalSearchResultSetTracker.StoredEventName,
@@ -189,15 +184,33 @@ namespace Atlas.RepeatSearch.Test.Services.ResultSetTracking
         [Test]
         public async Task StoreOriginalSearchResults_SendsStartTraceWithSearchSize()
         {
-            SetUpResultsFile(fixture.CreateMany<string>(3));
+            SetUpBatchedResults(fixture.CreateMany<string>(3));
 
-            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: false));
+            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: true));
 
             logger.Received(1).SendTrace(
                 Arg.Is<string>(m => m.StartsWith("Storing the original search results")),
                 LogLevel.Info,
                 Arg.Is<Dictionary<string, string>>(p =>
-                    p["SearchRequestId"] == searchRequestId && p["NumberOfResults"] == "3" && p["ResultsBatched"] == "False"));
+                    p["SearchRequestId"] == searchRequestId && p["NumberOfResults"] == "3" && p["ResultsBatched"] == "True"));
+        }
+
+        [Test]
+        public async Task StoreOriginalSearchResults_WhenStoreFails_LogsExceptionWithSearchSizeAndRethrows()
+        {
+            SetUpBatchedResults(fixture.CreateMany<string>(3));
+            var exception = new TimeoutException(fixture.Create<string>());
+            canonicalResultSetRepository
+                .AddResultsChunk(Arg.Any<CanonicalResultSetStoreClaim>(), Arg.Any<IReadOnlyCollection<string>>())
+                .ThrowsAsync(exception);
+
+            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: true));
+
+            (await act.Should().ThrowAsync<TimeoutException>()).Which.Should().BeSameAs(exception);
+            logger.Received(1).SendException(
+                exception,
+                LogLevel.Error,
+                Arg.Is<Dictionary<string, string>>(p => p["SearchRequestId"] == searchRequestId && p["NumberOfResults"] == "3"));
         }
 
         [Test]
@@ -208,27 +221,33 @@ namespace Atlas.RepeatSearch.Test.Services.ResultSetTracking
                 .When(r => r.StartStoringResultSet(Arg.Any<string>()))
                 .Do(_ => searchRequestIdInStore = SearchRequestContext.SearchRequestId);
 
-            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(0, batched: false));
+            await originalSearchResultSetTracker.StoreOriginalSearchResults(BuildZeroResultsNotification());
 
             searchRequestIdInStore.Should().Be(searchRequestId);
         }
 
         [Test]
-        public async Task StoreOriginalSearchResults_WhenStoreFails_LogsExceptionWithSearchSizeAndRethrows()
+        public async Task StoreOriginalSearchResults_WhenResultsReportedButNotBatched_ThrowsWithoutReadingOrWritingAnything()
         {
-            SetUpResultsFile(fixture.CreateMany<string>(3));
-            var exception = new TimeoutException(fixture.Create<string>());
-            canonicalResultSetRepository
-                .AddResultsChunk(Arg.Any<CanonicalResultSetStoreClaim>(), Arg.Any<IReadOnlyCollection<string>>())
-                .ThrowsAsync(exception);
+            // BuildNotification leaves BatchFolderName null when batched is false.
+            var notification = BuildNotification(5, batched: false);
 
-            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(BuildNotification(3, batched: false));
+            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(notification);
 
-            (await act.Should().ThrowAsync<TimeoutException>()).Which.Should().BeSameAs(exception);
-            logger.Received(1).SendException(
-                exception,
-                LogLevel.Error,
-                Arg.Is<Dictionary<string, string>>(p => p["SearchRequestId"] == searchRequestId && p["NumberOfResults"] == "3"));
+            await act.Should().ThrowAsync<InvalidOperationException>();
+            await AssertNothingReadOrWritten();
+        }
+
+        [Test]
+        public async Task StoreOriginalSearchResults_WhenResultsReportedButBatchFolderNameIsMissing_ThrowsWithoutReadingOrWritingAnything()
+        {
+            var notification = BuildNotification(5, batched: true);
+            notification.BatchFolderName = null;
+
+            var act = () => originalSearchResultSetTracker.StoreOriginalSearchResults(notification);
+
+            await act.Should().ThrowAsync<InvalidOperationException>();
+            await AssertNothingReadOrWritten();
         }
 
         [Test]
@@ -272,14 +291,13 @@ namespace Atlas.RepeatSearch.Test.Services.ResultSetTracking
             result.Should().Be(applied);
         }
 
-        private void SetUpResultsFile(IEnumerable<string> donorCodes)
+        private void SetUpBatchedResults(IEnumerable<string> donorCodes)
         {
-            var json = JsonConvert.SerializeObject(new
-            {
-                SearchRequestId = searchRequestId,
-                Results = donorCodes.Select(c => new { DonorCode = c, ScoringResult = new { GradeScore = 1 } })
-            });
-            blobDownloader.OpenRead(container, resultsFileName).Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(json)));
+            var codes = donorCodes.ToList();
+            blobDownloader.DownloadFolderContentsFileByFile<DonorCodeOnlyResult>(container, batchFolderName)
+                .Returns(ToAsyncEnumerable(
+                    ToResults(codes.Take(1)),
+                    ToResults(codes.Skip(1))));
         }
 
         private MatchingResultsNotification BuildNotification(int numberOfResults, bool batched) => new()
@@ -292,6 +310,21 @@ namespace Atlas.RepeatSearch.Test.Services.ResultSetTracking
             ResultsBatched = batched,
             BatchFolderName = batched ? batchFolderName : null
         };
+
+        private MatchingResultsNotification BuildZeroResultsNotification()
+        {
+            var notification = BuildNotification(0, batched: true);
+            notification.BatchFolderName = null;
+            return notification;
+        }
+
+        private async Task AssertNothingReadOrWritten()
+        {
+            blobDownloader.DidNotReceiveWithAnyArgs()
+                .DownloadFolderContentsFileByFile<DonorCodeOnlyResult>(default, default);
+            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().AddResultsChunk(default, default);
+            await canonicalResultSetRepository.DidNotReceiveWithAnyArgs().CompleteResultSet(default);
+        }
 
         private static DonorCodeOnlyResult[] ToResults(IEnumerable<string> donorCodes) =>
             donorCodes.Select(c => new DonorCodeOnlyResult { DonorCode = c }).ToArray();
