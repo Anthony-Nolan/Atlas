@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -33,6 +34,12 @@ namespace Atlas.HlaMetadataDictionary.Test.IntegrationTests.TestHelpers.FileBack
         // Dictionary of dictionaries. First layer keyed by HlaVersion. Second layer by (locus, lookupName).
         protected Dictionary<string, Dictionary<(Locus, string), TSerialisableHlaMetadata>> HlaMetadata = new Dictionary<string, Dictionary<(Locus, string), TSerialisableHlaMetadata>>();
 
+        /// <summary>
+        /// One row for each name, as the whole-table cache of a real repository gives: code that keeps data on a row
+        /// sees the same row on each lookup.
+        /// </summary>
+        private readonly ConcurrentDictionary<(string, Locus, string), HlaMetadataTableRow> rows = new();
+
         protected FileBackedHlaMetadataRepositoryBase()
         {
             PopulateHlaMetadata(OlderTestHlaVersion);
@@ -57,8 +64,14 @@ namespace Atlas.HlaMetadataDictionary.Test.IntegrationTests.TestHelpers.FileBack
             TypingMethod typingMethod,
             string hlaNomenclatureVersion)
         {
+            var key = (hlaNomenclatureVersion, locus, lookupName);
+            if (rows.TryGetValue(key, out var row))
+            {
+                return row;
+            }
+
             var metadata = await LookupMetadata(locus, lookupName, hlaNomenclatureVersion);
-            return metadata == null ? null : new HlaMetadataTableRow(metadata);
+            return metadata == null ? null : rows.GetOrAdd(key, _ => new HlaMetadataTableRow(metadata));
         }
 
         protected Task<TSerialisableHlaMetadata> LookupMetadata(Locus locus, string lookupName, string hlaNomenclatureVersion)

@@ -260,6 +260,20 @@ namespace Atlas.HlaMetadataDictionary.Test.IntegrationTests.Tests
             result.HlaScoringInfo.MatchingSerologies.Select(s => s.Name).Should().BeEquivalentTo(expectedSerologies);
         }
 
+        [Test]
+        public async Task GetHlaMetadata_ForAnAlleleAndAnAlleleStringThatContainsIt_ReturnsTheSameSerologyEntryInstance()
+        {
+            const string allele = "01:01:01:01";
+            const string alleleString = allele + "/01:02";
+            const string sharedSerology = "1";
+
+            var alleleResult = await metadataService.GetHlaMetadata(DefaultLocus, allele, HlaVersion);
+            var alleleStringResult = await metadataService.GetHlaMetadata(DefaultLocus, alleleString, HlaVersion);
+
+            alleleStringResult.HlaScoringInfo.MatchingSerologies.Single(s => s.Name == sharedSerology)
+                .Should().BeSameAs(alleleResult.HlaScoringInfo.MatchingSerologies.Single(s => s.Name == sharedSerology));
+        }
+
         [TestCase("NEW")]
         public async Task GetHlaMetadata_WhenNewAllele_DoesNotThrowException(string newAllele)
         {

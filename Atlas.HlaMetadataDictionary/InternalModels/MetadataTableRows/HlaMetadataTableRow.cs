@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using Atlas.Common.GeneticData;
 using Atlas.Common.GeneticData.Hla.Models;
 using Atlas.Common.Public.Models.GeneticData;
 using Atlas.Common.Utils.Extensions;
 using Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata;
+using Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata.ScoringMetadata;
 using Atlas.HlaMetadataDictionary.Services.AzureStorage;
 using Azure;
 using Azure.Data.Tables;
@@ -37,6 +39,9 @@ namespace Atlas.HlaMetadataDictionary.InternalModels.MetadataTableRows
         public string RowKey { get; set; }
         public DateTimeOffset?Timestamp { get; set; }
         public ETag ETag { get; set; }
+
+        private IHlaScoringMetadata sharedScoringMetadata;
+        private object sharedScoringMetadataLock;
 
         public HlaMetadataTableRow()
         {
@@ -75,7 +80,21 @@ namespace Atlas.HlaMetadataDictionary.InternalModels.MetadataTableRows
 
             return JsonConvert.DeserializeObject<T>(SerialisedHlaInfo);
         }
-        
+
+        /// <summary>
+        /// The scoring metadata of this row, converted once and then kept on the row. Each caller gets the same object,
+        /// so that lookups of different names that use this row share one copy of it, which lives as long as the row.
+        /// Callers must not change the object.
+        /// </summary>
+        /// <remarks>
+        /// Parallel callers wait for one conversion. If the conversion throws, the row keeps nothing, and the next
+        /// caller tries again. Only the rows of the scoring table use this.
+        /// </remarks>
+        public IHlaScoringMetadata GetOrCreateSharedScoringMetadata(Func<HlaMetadataTableRow, IHlaScoringMetadata> create)
+        {
+            return LazyInitializer.EnsureInitialized(ref sharedScoringMetadata, ref sharedScoringMetadataLock, () => create(this));
+        }
+
         public virtual void ReadEntity(TableEntity source)
         {
             LocusAsString = source.GetString(nameof(LocusAsString));
