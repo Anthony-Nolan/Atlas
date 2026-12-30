@@ -47,6 +47,7 @@ Feature flags permit greater control over the release of new features (see this 
 
 #### Matching Algorithm
 * BF: A search with scoring ran all of matching two times. The first run only counted the matching results. The second run gave the rows to score. Now matching runs once, for original and repeat searches. The search results do not change. Each attempt of a search now sends `MatchingAlgorithmCoreMatchingStarted` and `MatchingAlgorithmCoreMatchingEnded` once. A split search logs the trace with the number of duplicate rows removed once. In Search Tracking, `AlgorithmCore_Matching_StartTimeUtc` now has the start of the only run of matching. Before, it had the start of the second run.
+  * The `Matching` and `Matching timing: Phase 2 complete` timers, and the time from `MatchingAlgorithmCoreMatchingStarted` to `MatchingAlgorithmCoreMatchingEnded`, now always include the scoring time. Before, Application Insights also had these times without scoring, from the first time that matching ran. To see the time of matching only, use the time from `MatchingAlgorithmCoreMatchingStarted` to `MatchingAlgorithmCoreScoringStarted`. This is correct only for a search that is not split, and that finds fewer donors in phase 1 than `MatchingBatchSize`.
 
 ### 4.2.0
 
