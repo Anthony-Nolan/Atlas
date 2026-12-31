@@ -137,7 +137,7 @@ Until a table is in the cache, each lookup in it is a single-row Table Storage r
 |---|---|---|
 | Matching Algorithm Functions and Donor Management | On start-up, and each night (`CachingFunctions`, at 02:00 and 03:00) | `PreWarmAllCaches`, at the active version |
 | Precompute worker (`Atlas.MatchingAlgorithm.PrecomputeWorker`) | Before it takes its first message, for at most 2 minutes | `PreWarmMatchPredictionCaches`, at the version of each open data refresh record and of each active haplotype frequency set |
-| Match prediction, on the durable and the parallel path | For each search batch that imputes live | `PreWarmMatchPredictionCaches`, at the versions that the batch uses |
+| Match prediction worker (`Atlas.MatchPrediction.Worker`) | For each search batch that imputes live | `PreWarmMatchPredictionCaches`, at the versions that the batch uses |
 | Data refresh (`HlaProcessor`) | Before it processes the donor HLA | `PreWarmAllCaches`, at the version of the refresh |
 
 The warm-ups of the precompute worker and of match prediction are best effort: when one fails, a warning is logged, and the lookups read single rows. The precompute worker waits for its warm-up for at most 2 minutes. Then it logs a warning and starts, and the tables continue to load in the background. Donor Management also precomputes the genotype sets of the donors that it imports. For this it also reads the match prediction tables at the version of each haplotype frequency set. These tables are not warmed: they load when they are first used.

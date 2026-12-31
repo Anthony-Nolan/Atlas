@@ -2,7 +2,7 @@ namespace Atlas.Utilities.RerunFailedSearches
 {
     /// <summary>
     /// One-time utility (ATL-158) that finds searches which failed after a given date and re-submits them
-    /// directly onto the matching request topics with a configurable <c>ParallelMatchPrediction</c> value.
+    /// directly onto the matching request topics.
     /// Runs first-time searches and repeat searches as two independent passes. A repeat search that has already changed the
     /// stored result set of its original search is not sent again: its matching results notification is sent again instead
     /// (ATL-612).
@@ -39,8 +39,7 @@ namespace Atlas.Utilities.RerunFailedSearches
         {
             output.WriteLine(
                 $"Rerun failed searches — from {inputs.FromDateUtc:o}; " +
-                $"onlyParallelFailures={inputs.OnlyReplayMatchPredictionParallelFailures}; " +
-                $"forcedParallel={inputs.ForcedParallelMatchPredictionInRequest}");
+                $"onlyParallelFailures={inputs.OnlyReplayMatchPredictionParallelFailures}");
 
             await RunSearches(inputs);
             await RunRepeatSearches(inputs);
@@ -62,7 +61,7 @@ namespace Atlas.Utilities.RerunFailedSearches
                 {
                     output.WriteLine($"[Searches] re-submitting {search.SearchIdentifier}");
                     await resubmitter.ResubmitSearch(
-                        search.SearchIdentifier.ToString(), search.RequestJson, inputs.ForcedParallelMatchPredictionInRequest);
+                        search.SearchIdentifier.ToString(), search.RequestJson);
                 }
                 catch (Exception ex)
                 {
@@ -119,7 +118,7 @@ namespace Atlas.Utilities.RerunFailedSearches
                     {
                         output.WriteLine($"[RepeatSearches] re-submitting {label}: request sent again");
                         await resubmitter.ResubmitRepeatSearch(
-                            repeatSearchId, originalSearchId, search.RequestJson, inputs.ForcedParallelMatchPredictionInRequest);
+                            repeatSearchId, originalSearchId, search.RequestJson);
                         requestsSent++;
                     }
                     else if (notifications.TryGetValue(repeatSearchId, out var notification))
@@ -128,8 +127,7 @@ namespace Atlas.Utilities.RerunFailedSearches
                             $"[RepeatSearches] {label} has already changed its stored result set: matching results notification " +
                             $"(sent {notification.EnqueuedTimeUtc:o}) sent again to '{settings.RepeatSearchMatchingResultsTopic}', " +
                             "so only match prediction runs again");
-                        await resubmitter.ResendRepeatSearchMatchingResultsNotification(
-                            notification, inputs.ForcedParallelMatchPredictionInRequest);
+                        await resubmitter.ResendRepeatSearchMatchingResultsNotification(notification);
                         notificationsSent++;
                     }
                     else

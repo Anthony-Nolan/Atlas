@@ -374,12 +374,6 @@ variable "MATCH_PREDICTION_WORKER_MAX_AUTO_LOCK_RENEWAL_MINUTES" {
   description = "Maximum total duration (in minutes) for which the match prediction worker's ServiceBusProcessor auto-renews a message lock while it is being processed."
 }
 
-variable "MATCHING_PREDICTION_PROCESSING_BATCH_SIZE" {
-  type        = number
-  default     = 1000
-  description = "Batch size for processing match prediction requests. Batching will not be used if the value is less than or equal to 0."
-}
-
 variable "MATCHING_BATCH_SIZE" {
   type        = number
   default     = 250000
@@ -639,12 +633,7 @@ variable "MATCHING_USERNAME_FOR_DONOR_IMPORT_DATABASE" {
 variable "MAX_CONCURRENT_ACTIVITY_FUNCTIONS" {
   type        = number
   default     = 1
-  description = "Maximum number of concurrent activity functions in the top level Atlas functions app. Notably affects match prediction concurrency per-instance."
-}
-
-variable "ORCHESTRATION_MATCH_PREDICTION_BATCH_SIZE" {
-  type    = number
-  default = 10
+  description = "Maximum number of concurrent activity functions in the top level Atlas functions app. Notably affects how many searches can prepare their match prediction batches at the same time, per instance. The batches themselves run in the match prediction worker."
 }
 
 variable "ORCHESTRATION_PARALLEL_ABANDON_BATCH_AFTER_MINUTES" {
@@ -796,12 +785,6 @@ variable "SHOULD_BATCH_RESULTS" {
   type        = bool
   default     = false
   description = "Indicates whether final search/repeat search results should be batched or not"
-}
-
-variable "DEFAULT_PARALLEL_MATCH_PREDICTION" {
-  type        = bool
-  default     = false
-  description = "The switch for the parallel ACA Worker match prediction path, read by the Atlas Public API when it accepts a search or a repeat search. When true, a search that leaves ParallelMatchPrediction empty takes the parallel path. When false, it takes the legacy sequential Durable orchestrator path. A search request that sets ParallelMatchPrediction keeps its value."
 }
 
 variable "DEFAULT_USE_PRECOMPUTED_GENOTYPE_SETS" {

@@ -55,14 +55,6 @@ namespace Atlas.Client.Models.Search.Requests
         public List<string> DonorRegistryCodes { get; set; }
 
         /// <summary>
-        /// Optional. Controls whether match prediction is run via the parallel ACA Worker path.
-        /// When <c>true</c>, match prediction batches are dispatched to the Worker and results are aggregated asynchronously.
-        /// When <c>false</c>, the legacy sequential Durable orchestrator path is used.
-        /// When <c>null</c> (default), the function app default (<c>AtlasFunction:Search:DefaultParallelMatchPrediction</c>) is applied.
-        /// </summary>
-        public bool? ParallelMatchPrediction { get; set; }
-
-        /// <summary>
         /// Optional, and meant for testing: production clients should leave it empty.
         /// Controls whether match prediction reads precomputed donor genotype sets, instead of imputing each donor live.
         /// When <c>true</c>, precomputed genotype sets are used for this search. When <c>false</c>, every donor is imputed live.

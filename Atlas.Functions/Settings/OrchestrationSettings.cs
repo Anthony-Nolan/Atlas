@@ -2,8 +2,6 @@ namespace Atlas.Functions.Settings;
 
 public class OrchestrationSettings
 {
-    public int MatchPredictionBatchSize { get; set; }
-
     /// <summary>Donor batch size used when preparing blobs for the parallel ACA Worker match-prediction path.</summary>
     public int ParallelMatchPredictionBatchSize { get; set; }
 

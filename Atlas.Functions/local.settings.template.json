@@ -12,7 +12,6 @@
 
     "AtlasFunction:AzureStorage:MatchPredictionConnectionString": "UseDevelopmentStorage=true",
     "AtlasFunction:AzureStorage:MatchPredictionDownloadBatchSize": 10,
-    "AtlasFunction:AzureStorage:MatchPredictionProcessingBatchSize": 1000,
     "AtlasFunction:AzureStorage:MatchPredictionRequestsBlobContainer": "match-prediction-requests",
     "AtlasFunction:AzureStorage:MatchPredictionResultsBlobContainer": "match-prediction-results",
 
@@ -36,7 +35,6 @@
     "AtlasFunction:MessagingServiceBus:ParallelMatchPredictionResultsTopic": "parallel-match-prediction-results",
     "AtlasFunction:MessagingServiceBus:ParallelMatchPredictionResultsSubscription": "debug",
 
-    "AtlasFunction:Orchestration:MatchPredictionBatchSize": 100,
     "AtlasFunction:Orchestration:ParallelMatchPredictionBatchSize": 100,
     "AtlasFunction:Orchestration:ParallelFinalisationCronSchedule": "*/10 * * * * *",
     "AtlasFunction:Orchestration:ParallelBatchCleanupCronSchedule": "0 0 3 * * *",

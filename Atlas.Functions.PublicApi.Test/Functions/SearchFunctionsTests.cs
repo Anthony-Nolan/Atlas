@@ -14,6 +14,8 @@ using AwesomeAssertions;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using NSubstitute;
 using NUnit.Framework;
 
@@ -47,113 +49,39 @@ namespace Atlas.Functions.PublicApi.Test.Functions
                 .Returns(new ValidationResult());
         }
 
-        private SearchFunctions BuildFunctions(bool defaultParallelMatchPrediction) =>
-            BuildFunctions(new SearchFunctionSettings { DefaultParallelMatchPrediction = defaultParallelMatchPrediction });
-
         private SearchFunctions BuildPrecomputeFunctions(bool defaultUsePrecomputedGenotypeSets) =>
             BuildFunctions(new SearchFunctionSettings { DefaultUsePrecomputedGenotypeSets = defaultUsePrecomputedGenotypeSets });
 
         private SearchFunctions BuildFunctions(SearchFunctionSettings settings) =>
             new(searchDispatcher, repeatSearchDispatcher, matchPredictionValidator, Options.Create(settings), logger);
 
-        #region Search - explicit request value is honoured
+        #region Requests from older clients
 
+        // Clients built with a model from before 4.3.0 can still send the removed ParallelMatchPrediction field (ATL-664).
         [Test]
-        public async Task Search_WhenParallelMatchPredictionExplicitlyTrue_TakesParallelPath_EvenWhenServerSwitchOff()
+        public async Task Search_WhenRequestHasTheRemovedParallelMatchPredictionField_AcceptsItAndIgnoresTheField([Values] bool value)
         {
-            // The switch would otherwise resolve the value to false.
-            var functions = BuildFunctions(defaultParallelMatchPrediction: false);
+            var request = JObject.FromObject(RequestBuilders.ValidSearchRequest());
+            request["ParallelMatchPrediction"] = value;
 
-            await functions.Search(RequestBuilders.ValidSearchRequest(parallelMatchPrediction: true).ToHttpRequest());
+            var result = await BuildFunctions(new SearchFunctionSettings()).Search(request.ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == true));
+            result.Should().BeOfType<JsonResult>();
+            await searchDispatcher.Received(1).DispatchSearchWithTracking(
+                Arg.Is<SearchRequest>(r => !JsonConvert.SerializeObject(r).Contains("ParallelMatchPrediction")));
         }
 
         [Test]
-        public async Task Search_WhenParallelMatchPredictionExplicitlyFalse_TakesLegacyPath_EvenWhenServerSwitchOn()
+        public async Task RepeatSearch_WhenRequestHasTheRemovedParallelMatchPredictionField_AcceptsItAndIgnoresTheField([Values] bool value)
         {
-            // The switch would otherwise resolve the value to true.
-            var functions = BuildFunctions(defaultParallelMatchPrediction: true);
+            var request = JObject.FromObject(RequestBuilders.ValidRepeatSearchRequest());
+            request["SearchRequest"]["ParallelMatchPrediction"] = value;
 
-            await functions.Search(RequestBuilders.ValidSearchRequest(parallelMatchPrediction: false).ToHttpRequest());
+            var result = await BuildFunctions(new SearchFunctionSettings()).RepeatSearch(request.ToHttpRequest());
 
-            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == false));
-        }
-
-        #endregion
-
-        #region Search - null takes the switch
-
-        [Test]
-        public async Task Search_WhenParallelMatchPredictionNull_AndServerSwitchOff_ResolvesToFalse()
-        {
-            var functions = BuildFunctions(defaultParallelMatchPrediction: false);
-
-            await functions.Search(RequestBuilders.ValidSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
-
-            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == false));
-        }
-
-        [Test]
-        public async Task Search_WhenParallelMatchPredictionNull_AndServerSwitchOn_ResolvesToTrue()
-        {
-            var functions = BuildFunctions(defaultParallelMatchPrediction: true);
-
-            await functions.Search(RequestBuilders.ValidSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
-
-            await searchDispatcher.Received(1).DispatchSearchWithTracking(Arg.Is<SearchRequest>(r => r.ParallelMatchPrediction == true));
-        }
-
-        #endregion
-
-        #region RepeatSearch - explicit request value is honoured
-
-        [Test]
-        public async Task RepeatSearch_WhenParallelMatchPredictionExplicitlyTrue_TakesParallelPath_EvenWhenServerSwitchOff()
-        {
-            var functions = BuildFunctions(defaultParallelMatchPrediction: false);
-
-            await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(parallelMatchPrediction: true).ToHttpRequest());
-
-            await repeatSearchDispatcher.Received(1)
-                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == true));
-        }
-
-        [Test]
-        public async Task RepeatSearch_WhenParallelMatchPredictionExplicitlyFalse_TakesLegacyPath_EvenWhenServerSwitchOn()
-        {
-            var functions = BuildFunctions(defaultParallelMatchPrediction: true);
-
-            await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(parallelMatchPrediction: false).ToHttpRequest());
-
-            await repeatSearchDispatcher.Received(1)
-                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == false));
-        }
-
-        #endregion
-
-        #region RepeatSearch - null takes the switch
-
-        [Test]
-        public async Task RepeatSearch_WhenParallelMatchPredictionNull_AndServerSwitchOff_ResolvesToFalse()
-        {
-            var functions = BuildFunctions(defaultParallelMatchPrediction: false);
-
-            await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
-
-            await repeatSearchDispatcher.Received(1)
-                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == false));
-        }
-
-        [Test]
-        public async Task RepeatSearch_WhenParallelMatchPredictionNull_AndServerSwitchOn_ResolvesToTrue()
-        {
-            var functions = BuildFunctions(defaultParallelMatchPrediction: true);
-
-            await functions.RepeatSearch(RequestBuilders.ValidRepeatSearchRequest(parallelMatchPrediction: null).ToHttpRequest());
-
-            await repeatSearchDispatcher.Received(1)
-                .DispatchSearchWithTracking(Arg.Is<RepeatSearchRequest>(r => r.SearchRequest.ParallelMatchPrediction == true));
+            result.Should().BeOfType<JsonResult>();
+            await repeatSearchDispatcher.Received(1).DispatchSearchWithTracking(
+                Arg.Is<RepeatSearchRequest>(r => !JsonConvert.SerializeObject(r).Contains("ParallelMatchPrediction")));
         }
 
         #endregion

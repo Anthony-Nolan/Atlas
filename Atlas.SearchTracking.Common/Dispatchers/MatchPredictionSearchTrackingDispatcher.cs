@@ -8,7 +8,7 @@ namespace Atlas.SearchTracking.Common.Dispatchers
 {
     public interface IMatchPredictionSearchTrackingDispatcher
     {
-        Task ProcessInitiation(Guid searchIdentifier, Guid? originalSearchIdentifier, DateTime initiationTime, bool isParallelMatchPrediction, bool isPrecomputedMatchPrediction);
+        Task ProcessInitiation(Guid searchIdentifier, Guid? originalSearchIdentifier, DateTime initiationTime, bool isPrecomputedMatchPrediction);
 
         Task ProcessPrepareBatchesStarted(Guid searchIdentifier, Guid? originalSearchIdentifier);
 
@@ -31,7 +31,7 @@ namespace Atlas.SearchTracking.Common.Dispatchers
     public class MatchPredictionSearchTrackingDispatcher(ISearchTrackingServiceBusClient searchTrackingServiceBusClient, IAtlasLogger logger)
         : IMatchPredictionSearchTrackingDispatcher
     {
-        public async Task ProcessInitiation(Guid searchIdentifier, Guid? originalSearchIdentifier, DateTime initiationTime, bool isParallelMatchPrediction, bool isPrecomputedMatchPrediction)
+        public async Task ProcessInitiation(Guid searchIdentifier, Guid? originalSearchIdentifier, DateTime initiationTime, bool isPrecomputedMatchPrediction)
         {
             var matchPredictionStartedEvent = new MatchPredictionStartedEvent
             {
@@ -39,7 +39,6 @@ namespace Atlas.SearchTracking.Common.Dispatchers
                 OriginalSearchIdentifier = originalSearchIdentifier,
                 InitiationTimeUtc = initiationTime,
                 StartTimeUtc = DateTime.UtcNow,
-                IsParallelMatchPrediction = isParallelMatchPrediction,
                 IsPrecomputedMatchPrediction = isPrecomputedMatchPrediction
             };
 

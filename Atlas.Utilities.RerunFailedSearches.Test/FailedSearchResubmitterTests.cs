@@ -3,7 +3,6 @@ using AutoFixture;
 using AwesomeAssertions;
 using Azure.Messaging.ServiceBus;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using NSubstitute;
 using NUnit.Framework;
 
@@ -24,44 +23,8 @@ public class FailedSearchResubmitterTests
         notificationJson = JsonConvert.SerializeObject(notification);
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public void WithParallelMatchPrediction_SetsForcedValue(bool forced)
-    {
-        notification.SearchRequest.ParallelMatchPrediction = !forced;
-        notificationJson = JsonConvert.SerializeObject(notification);
-
-        var result = JsonConvert.DeserializeObject<MatchingResultsNotification>(
-            FailedSearchResubmitter.WithParallelMatchPrediction(notificationJson, forced));
-
-        result!.SearchRequest.ParallelMatchPrediction.Should().Be(forced);
-    }
-
     [Test]
-    public void WithParallelMatchPrediction_KeepsRestOfBody()
-    {
-        var forced = notification.SearchRequest.ParallelMatchPrediction != true;
-
-        var result = JObject.Parse(FailedSearchResubmitter.WithParallelMatchPrediction(notificationJson, forced));
-
-        var expected = JObject.Parse(notificationJson);
-        expected["SearchRequest"]!["ParallelMatchPrediction"] = forced;
-        JToken.DeepEquals(result, expected).Should().BeTrue();
-    }
-
-    [Test]
-    public void WithParallelMatchPrediction_WhenNoSearchRequest_Throws()
-    {
-        notification.SearchRequest = null;
-        notificationJson = JsonConvert.SerializeObject(notification);
-
-        var act = () => FailedSearchResubmitter.WithParallelMatchPrediction(notificationJson, false);
-
-        act.Should().Throw<InvalidOperationException>();
-    }
-
-    [Test]
-    public async Task ResendRepeatSearchMatchingResultsNotification_SendsToMatchingResultsTopicWithSameApplicationProperties()
+    public async Task ResendRepeatSearchMatchingResultsNotification_SendsAnUnchangedCopyToMatchingResultsTopic()
     {
         var settings = new RerunSettings { RepeatSearchMatchingResultsTopic = fixture.Create<string>() };
         var client = Substitute.For<ServiceBusClient>();
@@ -81,10 +44,10 @@ public class FailedSearchResubmitterTests
         var message = new MatchingResultsNotificationMessage(
             notification.RepeatSearchRequestId, notificationJson, applicationProperties, fixture.Create<DateTimeOffset>());
 
-        await new FailedSearchResubmitter(client, settings).ResendRepeatSearchMatchingResultsNotification(message, false);
+        await new FailedSearchResubmitter(client, settings).ResendRepeatSearchMatchingResultsNotification(message);
 
         await sender.Received(1).SendMessageAsync(Arg.Any<ServiceBusMessage>(), Arg.Any<CancellationToken>());
         sent!.ApplicationProperties.Should().BeEquivalentTo(applicationProperties);
-        sent.Body.ToString().Should().Be(FailedSearchResubmitter.WithParallelMatchPrediction(notificationJson, false));
+        sent.Body.ToString().Should().Be(notificationJson);
     }
 }

@@ -1,7 +1,6 @@
 using Atlas.Client.Models.Search.Results.Matching;
 using Atlas.Client.Models.Search.Results.Matching.ResultSet;
 using Atlas.Common.ApplicationInsights;
-using Atlas.Common.AzureStorage.Blob;
 using Atlas.Common.ServiceBus;
 using Atlas.Functions.DurableFunctions.Search.Activity;
 using Atlas.Functions.Models;
@@ -9,7 +8,6 @@ using Atlas.Functions.Services;
 using Atlas.Functions.Services.BlobStorageClients;
 using Atlas.Functions.Settings;
 using Atlas.MatchPrediction.Data.Repositories;
-using Atlas.MatchPrediction.ExternalInterface;
 using Atlas.MatchPrediction.ExternalInterface.Models;
 using Atlas.MatchPrediction.ExternalInterface.Models.MatchProbability;
 using Atlas.SearchTracking.Common.Dispatchers;
@@ -26,12 +24,9 @@ internal class SearchActivityFunctionsTests
 {
     private const int ParallelBatchSize = 500;
 
-    private IMatchPredictionAlgorithm matchPredictionAlgorithm;
     private IMatchPredictionInputBuilder matchPredictionInputBuilder;
     private ISearchCompletionMessageSender searchCompletionMessageSender;
     private IMatchingResultsDownloader matchingResultsDownloader;
-    private ISearchResultsBlobStorageClient searchResultsBlobUploader;
-    private IResultsCombiner resultsCombiner;
     private ISearchLogger<SearchLoggingContext> logger;
     private IMatchPredictionRequestBlobClient matchPredictionRequestBlobClient;
     private IMatchPredictionSearchTrackingDispatcher matchPredictionSearchTrackingDispatcher;
@@ -52,12 +47,9 @@ internal class SearchActivityFunctionsTests
         capturedRunInfo = null;
         publishedRequests = null;
 
-        matchPredictionAlgorithm = Substitute.For<IMatchPredictionAlgorithm>();
         matchPredictionInputBuilder = Substitute.For<IMatchPredictionInputBuilder>();
         searchCompletionMessageSender = Substitute.For<ISearchCompletionMessageSender>();
         matchingResultsDownloader = Substitute.For<IMatchingResultsDownloader>();
-        searchResultsBlobUploader = Substitute.For<ISearchResultsBlobStorageClient>();
-        resultsCombiner = Substitute.For<IResultsCombiner>();
         logger = Substitute.For<ISearchLogger<SearchLoggingContext>>();
         matchPredictionRequestBlobClient = Substitute.For<IMatchPredictionRequestBlobClient>();
         matchPredictionSearchTrackingDispatcher = Substitute.For<IMatchPredictionSearchTrackingDispatcher>();
@@ -66,18 +58,14 @@ internal class SearchActivityFunctionsTests
         loggingContext = new SearchLoggingContext();
 
         functions = new SearchActivityFunctions(
-            matchPredictionAlgorithm,
             matchPredictionInputBuilder,
             searchCompletionMessageSender,
             matchingResultsDownloader,
-            searchResultsBlobUploader,
-            resultsCombiner,
             logger,
             matchPredictionRequestBlobClient,
             matchPredictionSearchTrackingDispatcher,
             parallelBatchPublisher,
             parallelMatchPredictionRepository,
-            Options.Create(new AzureStorageSettings()),
             Options.Create(new OrchestrationSettings { ParallelMatchPredictionBatchSize = ParallelBatchSize }),
             loggingContext);
     }
@@ -264,30 +252,7 @@ internal class SearchActivityFunctionsTests
         await functions.SendMatchPredictionProcessInitiated(parameters);
 
         await matchPredictionSearchTrackingDispatcher.Received(1).ProcessInitiation(
-            parameters.SearchIdentifier, parameters.OriginalSearchIdentifier, parameters.InitiationTimeUtc, parameters.IsParallelMatchPrediction,
-            parameters.IsPrecomputedMatchPrediction);
-    }
-
-    [Test]
-    public async Task SendMatchPredictionBatchProcessingStarted_ForwardsIdentifiersToTrackingDispatcher()
-    {
-        var parameters = fixture.Create<MatchPredictionSearchIdentifiers>();
-
-        await functions.SendMatchPredictionBatchProcessingStarted(parameters);
-
-        await matchPredictionSearchTrackingDispatcher.Received(1)
-            .ProcessRunningBatchesStarted(parameters.SearchIdentifier, parameters.OriginalSearchIdentifier);
-    }
-
-    [Test]
-    public async Task SendMatchPredictionBatchProcessingEnded_ForwardsIdentifiersToTrackingDispatcher()
-    {
-        var parameters = fixture.Create<MatchPredictionSearchIdentifiers>();
-
-        await functions.SendMatchPredictionBatchProcessingEnded(parameters);
-
-        await matchPredictionSearchTrackingDispatcher.Received(1)
-            .ProcessRunningBatchesEnded(parameters.SearchIdentifier, parameters.OriginalSearchIdentifier);
+            parameters.SearchIdentifier, parameters.OriginalSearchIdentifier, parameters.InitiationTimeUtc, parameters.IsPrecomputedMatchPrediction);
     }
 
     [Test]

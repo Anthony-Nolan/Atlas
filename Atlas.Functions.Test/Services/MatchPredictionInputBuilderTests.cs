@@ -7,13 +7,11 @@ using Atlas.Client.Models.Search.Results.Matching.ResultSet;
 using Atlas.Common.ApplicationInsights;
 using Atlas.Common.Public.Models.GeneticData.PhenotypeInfo.TransferModels;
 using Atlas.Functions.Services;
-using Atlas.Functions.Settings;
 using Atlas.MatchPrediction.ExternalInterface;
 using Atlas.MatchPrediction.ExternalInterface.Models.MatchProbability;
 using Atlas.MatchPrediction.Services.Precompute;
 using AutoFixture;
 using AwesomeAssertions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using NUnit.Framework;
 
@@ -22,7 +20,7 @@ namespace Atlas.Functions.Test.Services;
 [TestFixture]
 internal class MatchPredictionInputBuilderTests
 {
-    private const int ConfiguredBatchSize = 25;
+    private const int BatchSize = 25;
 
     private IDonorInputBatcher donorInputBatcher;
     private IPatientGenotypeSetWarmer patientGenotypeSetWarmer;
@@ -41,45 +39,18 @@ internal class MatchPredictionInputBuilderTests
         builder = new MatchPredictionInputBuilder(
             logger,
             donorInputBatcher,
-            patientGenotypeSetWarmer,
-            Options.Create(new OrchestrationSettings { MatchPredictionBatchSize = ConfiguredBatchSize }));
+            patientGenotypeSetWarmer);
     }
 
     [Test]
-    public async Task BuildMatchPredictionInputs_WhenNoOverrideProvided_BatchesUsingConfiguredBatchSize()
+    public async Task BuildMatchPredictionInputs_BatchesUsingTheGivenBatchSize()
     {
         var resultSet = BuildResultSet();
 
-        await builder.BuildMatchPredictionInputs(resultSet);
+        await builder.BuildMatchPredictionInputs(resultSet, BatchSize);
 
         donorInputBatcher.Received(1)
-            .BatchDonorInputs(Arg.Any<IdentifiedMatchProbabilityRequest>(), Arg.Any<IEnumerable<DonorInput>>(), ConfiguredBatchSize);
-    }
-
-    [Test]
-    public async Task BuildMatchPredictionInputs_WhenOverrideProvided_BatchesUsingOverride()
-    {
-        var resultSet = BuildResultSet();
-        const int overrideBatchSize = 500;
-
-        await builder.BuildMatchPredictionInputs(resultSet, overrideBatchSize);
-
-        donorInputBatcher.Received(1)
-            .BatchDonorInputs(Arg.Any<IdentifiedMatchProbabilityRequest>(), Arg.Any<IEnumerable<DonorInput>>(), overrideBatchSize);
-    }
-
-    // The override is applied only when strictly positive; a zero override (the sequential path's unset default)
-    // must fall back to the configured batch size rather than batching everything into a single zero-sized batch.
-    [TestCase(0)]
-    [TestCase(-1)]
-    public async Task BuildMatchPredictionInputs_WhenOverrideIsNotPositive_FallsBackToConfiguredBatchSize(int nonPositiveOverride)
-    {
-        var resultSet = BuildResultSet();
-
-        await builder.BuildMatchPredictionInputs(resultSet, nonPositiveOverride);
-
-        donorInputBatcher.Received(1)
-            .BatchDonorInputs(Arg.Any<IdentifiedMatchProbabilityRequest>(), Arg.Any<IEnumerable<DonorInput>>(), ConfiguredBatchSize);
+            .BatchDonorInputs(Arg.Any<IdentifiedMatchProbabilityRequest>(), Arg.Any<IEnumerable<DonorInput>>(), BatchSize);
     }
 
     [TestCase(42)]
@@ -89,7 +60,7 @@ internal class MatchPredictionInputBuilderTests
         var resultSet = BuildResultSet();
         resultSet.MatchingAlgorithmDataRefreshRecordId = dataRefreshRecordId;
 
-        await builder.BuildMatchPredictionInputs(resultSet);
+        await builder.BuildMatchPredictionInputs(resultSet, BatchSize);
 
         donorInputBatcher.Received(1).BatchDonorInputs(
             Arg.Is<IdentifiedMatchProbabilityRequest>(r => r.MatchingAlgorithmDataRefreshRecordId == dataRefreshRecordId),
@@ -105,7 +76,7 @@ internal class MatchPredictionInputBuilderTests
         var resultSet = BuildResultSet();
         resultSet.SearchRequest.UsePrecomputedGenotypeSets = usePrecomputedGenotypeSets;
 
-        await builder.BuildMatchPredictionInputs(resultSet);
+        await builder.BuildMatchPredictionInputs(resultSet, BatchSize);
 
         donorInputBatcher.Received(1).BatchDonorInputs(
             Arg.Is<IdentifiedMatchProbabilityRequest>(r => r.UsePrecomputedGenotypeSets == usePrecomputedGenotypeSets),
@@ -122,7 +93,7 @@ internal class MatchPredictionInputBuilderTests
         var key = new PatientGenotypeSetKey("typing-key", 7, "ABCDrb1Dqb1");
         patientGenotypeSetWarmer.Warm(default, default).ReturnsForAnyArgs(key);
 
-        await builder.BuildMatchPredictionInputs(resultSet);
+        await builder.BuildMatchPredictionInputs(resultSet, BatchSize);
 
         await patientGenotypeSetWarmer.Received(1).Warm(
             Arg.Is<IdentifiedMatchProbabilityRequest>(r => r.SearchRequestId == resultSet.SearchRequestId && r.MatchingAlgorithmDataRefreshRecordId == 42),
@@ -138,7 +109,7 @@ internal class MatchPredictionInputBuilderTests
     {
         patientGenotypeSetWarmer.Warm(default, default).ReturnsForAnyArgs((PatientGenotypeSetKey)null);
 
-        await builder.BuildMatchPredictionInputs(BuildResultSet());
+        await builder.BuildMatchPredictionInputs(BuildResultSet(), BatchSize);
 
         donorInputBatcher.Received(1).BatchDonorInputs(
             Arg.Is<IdentifiedMatchProbabilityRequest>(r => r.PatientGenotypeSetKey == null),
@@ -152,7 +123,7 @@ internal class MatchPredictionInputBuilderTests
         var resultSet = BuildResultSet();
         resultSet.Results = [];
 
-        await builder.BuildMatchPredictionInputs(resultSet);
+        await builder.BuildMatchPredictionInputs(resultSet, BatchSize);
 
         await patientGenotypeSetWarmer.Received(1).Warm(Arg.Any<IdentifiedMatchProbabilityRequest>(), false);
     }

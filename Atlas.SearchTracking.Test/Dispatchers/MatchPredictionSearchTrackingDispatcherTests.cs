@@ -43,7 +43,7 @@ public class MatchPredictionSearchTrackingDispatcherTests
     private static IEnumerable<TestCaseData> Steps()
     {
         yield return Step(SearchTrackingEventType.MatchPredictionStarted, (dispatcher, fixture, id, originalId) =>
-            dispatcher.ProcessInitiation(id, originalId, fixture.Create<DateTime>(), fixture.Create<bool>(), fixture.Create<bool>()));
+            dispatcher.ProcessInitiation(id, originalId, fixture.Create<DateTime>(), fixture.Create<bool>()));
         yield return Step(SearchTrackingEventType.MatchPredictionBatchPreparationStarted, (dispatcher, _, id, originalId) =>
             dispatcher.ProcessPrepareBatchesStarted(id, originalId));
         yield return Step(SearchTrackingEventType.MatchPredictionBatchPreparationEnded, (dispatcher, _, id, originalId) =>
@@ -93,16 +93,13 @@ public class MatchPredictionSearchTrackingDispatcherTests
     }
 
     [Test]
-    public async Task ProcessInitiation_SendsTheParallelAndPrecomputedFlags(
-        [Values] bool isParallelMatchPrediction, [Values] bool isPrecomputedMatchPrediction)
+    public async Task ProcessInitiation_SendsThePrecomputedFlag([Values] bool isPrecomputedMatchPrediction)
     {
         await dispatcher.ProcessInitiation(
-            fixture.Create<Guid>(), fixture.Create<Guid>(), fixture.Create<DateTime>(), isParallelMatchPrediction, isPrecomputedMatchPrediction);
+            fixture.Create<Guid>(), fixture.Create<Guid>(), fixture.Create<DateTime>(), isPrecomputedMatchPrediction);
 
         sentProperties.Should()
             .Contain(
-                nameof(MatchPredictionStartedEvent.IsParallelMatchPrediction), isParallelMatchPrediction.ToString().ToLowerInvariant())
-            .And.Contain(
                 nameof(MatchPredictionStartedEvent.IsPrecomputedMatchPrediction), isPrecomputedMatchPrediction.ToString().ToLowerInvariant());
     }
 

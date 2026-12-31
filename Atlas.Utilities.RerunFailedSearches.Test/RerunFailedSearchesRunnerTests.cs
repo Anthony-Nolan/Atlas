@@ -36,8 +36,7 @@ public class RerunFailedSearchesRunnerTests
         repeatRequestJson = JsonConvert.SerializeObject(fixture.Create<RepeatSearchRequest>());
         inputs = new RerunInputs
         {
-            FromDateUtc = fixture.Create<DateTimeOffset>(),
-            ForcedParallelMatchPredictionInRequest = fixture.Create<bool>()
+            FromDateUtc = fixture.Create<DateTimeOffset>()
         };
 
         notificationReader = Substitute.For<IFailedSearchNotificationReader>();
@@ -82,8 +81,8 @@ public class RerunFailedSearchesRunnerTests
         await runner.Run(inputs);
 
         await resubmitter.Received(1).ResubmitRepeatSearch(
-            repeatSearchId.ToString(), originalSearchId.ToString(), repeatRequestJson, inputs.ForcedParallelMatchPredictionInRequest);
-        await resubmitter.DidNotReceiveWithAnyArgs().ResendRepeatSearchMatchingResultsNotification(default!, default);
+            repeatSearchId.ToString(), originalSearchId.ToString(), repeatRequestJson);
+        await resubmitter.DidNotReceiveWithAnyArgs().ResendRepeatSearchMatchingResultsNotification(default!);
         await matchingNotificationReader.DidNotReceiveWithAnyArgs().GetSuccessfulRepeatSearchNotifications(default!, default!, default!);
         output.ToString().Should().Contain($"re-submitting repeat {repeatSearchId}").And.Contain("request sent again");
     }
@@ -109,8 +108,8 @@ public class RerunFailedSearchesRunnerTests
 
         await runner.Run(inputs);
 
-        await resubmitter.Received(1).ResendRepeatSearchMatchingResultsNotification(notification, inputs.ForcedParallelMatchPredictionInRequest);
-        await resubmitter.DidNotReceiveWithAnyArgs().ResubmitRepeatSearch(default!, default!, default!, default);
+        await resubmitter.Received(1).ResendRepeatSearchMatchingResultsNotification(notification);
+        await resubmitter.DidNotReceiveWithAnyArgs().ResubmitRepeatSearch(default!, default!, default!);
         output.ToString().Should().Contain("sent again").And.Contain("only match prediction runs again")
             .And.NotContain("re-submitting");
     }
@@ -122,8 +121,8 @@ public class RerunFailedSearchesRunnerTests
 
         await runner.Run(inputs);
 
-        await resubmitter.DidNotReceiveWithAnyArgs().ResubmitRepeatSearch(default!, default!, default!, default);
-        await resubmitter.DidNotReceiveWithAnyArgs().ResendRepeatSearchMatchingResultsNotification(default!, default);
+        await resubmitter.DidNotReceiveWithAnyArgs().ResubmitRepeatSearch(default!, default!, default!);
+        await resubmitter.DidNotReceiveWithAnyArgs().ResendRepeatSearchMatchingResultsNotification(default!);
         output.ToString().Should().Contain($"SKIPPED repeat {repeatSearchId}").And.Contain("cannot be rerun automatically")
             .And.NotContain("re-submitting");
     }

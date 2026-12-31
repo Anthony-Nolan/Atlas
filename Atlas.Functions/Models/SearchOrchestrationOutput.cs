@@ -1,5 +1,3 @@
-using System;
-
 namespace Atlas.Functions.Models
 {
     /// <summary>
@@ -8,11 +6,6 @@ namespace Atlas.Functions.Models
     /// </summary>
     public class SearchOrchestrationOutput
     {
-        /// <summary>
-        /// Note that this is calculated after the results notification has been sent, so will differ very slightly from the time logged on results notifications.
-        /// </summary>
-        public TimeSpan TotalSearchTime { get; set; }
-
         public int MatchingDonorCount { get; set; }
     }
 }

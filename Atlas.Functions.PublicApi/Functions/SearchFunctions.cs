@@ -28,7 +28,6 @@ namespace Atlas.Functions.PublicApi.Functions
         private readonly ISearchDispatcher searchDispatcher;
         private readonly IRepeatSearchDispatcher repeatSearchDispatcher;
         private readonly IMatchPredictionValidator matchPredictionValidator;
-        private readonly bool defaultParallelMatchPrediction;
         private readonly bool defaultUsePrecomputedGenotypeSets;
         private readonly IAtlasLogger logger;
 
@@ -42,7 +41,6 @@ namespace Atlas.Functions.PublicApi.Functions
             this.searchDispatcher = searchDispatcher;
             this.repeatSearchDispatcher = repeatSearchDispatcher;
             this.matchPredictionValidator = matchPredictionValidator;
-            defaultParallelMatchPrediction = searchFunctionSettings.Value.DefaultParallelMatchPrediction;
             defaultUsePrecomputedGenotypeSets = searchFunctionSettings.Value.DefaultUsePrecomputedGenotypeSets;
             this.logger = logger;
         }
@@ -68,7 +66,6 @@ namespace Atlas.Functions.PublicApi.Functions
                 return BuildValidationResponse(probabilityValidationResult);
             }
 
-            ResolveParallelMatchPrediction(searchRequest);
             var precomputedGenotypeSetsSource = ResolveUsePrecomputedGenotypeSets(searchRequest);
 
             var id = await searchDispatcher.DispatchSearchWithTracking(searchRequest);
@@ -98,7 +95,6 @@ namespace Atlas.Functions.PublicApi.Functions
                 return BuildValidationResponse(probabilityValidationResult);
             }
 
-            ResolveParallelMatchPrediction(repeatSearchRequest.SearchRequest);
             // Chosen again: a repeat search does not reuse the method of its original search.
             var precomputedGenotypeSetsSource = ResolveUsePrecomputedGenotypeSets(repeatSearchRequest.SearchRequest);
 
@@ -111,17 +107,6 @@ namespace Atlas.Functions.PublicApi.Functions
                 SearchIdentifier = repeatSearchRequest.OriginalSearchId,
                 RepeatSearchIdentifier = repeatSearchId
             });
-        }
-
-        /// <summary>
-        /// Resolves <see cref="SearchRequest.ParallelMatchPrediction"/> for the request. A value set on the request is
-        /// kept: <c>true</c> takes the parallel ACA Worker ("Containers") path, and <c>false</c> takes the legacy
-        /// sequential Durable path, whatever the switch is. An empty value takes the switch,
-        /// <see cref="SearchFunctionSettings.DefaultParallelMatchPrediction"/>.
-        /// </summary>
-        private void ResolveParallelMatchPrediction(SearchRequest searchRequest)
-        {
-            searchRequest.ParallelMatchPrediction ??= defaultParallelMatchPrediction;
         }
 
         /// <summary>

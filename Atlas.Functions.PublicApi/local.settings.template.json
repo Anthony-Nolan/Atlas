@@ -9,7 +9,6 @@
     "MatchingAlgorithmFunction:BaseUrl": "override-this",
     "MatchingAlgorithmFunction:ApiKey": "override-this",
 
-    "AtlasFunction:Search:DefaultParallelMatchPrediction": false,
     "AtlasFunction:Search:DefaultUsePrecomputedGenotypeSets": true,
 
     "Matching:MessagingServiceBus:ConnectionString": "override-this",

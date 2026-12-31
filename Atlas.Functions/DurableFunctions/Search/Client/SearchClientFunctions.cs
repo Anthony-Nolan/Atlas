@@ -34,8 +34,7 @@ namespace Atlas.Functions.DurableFunctions.Search.Client
                 Connection = "AtlasFunction:MessagingServiceBus:ConnectionString"
             )]
             MatchingResultsNotification resultsNotification,
-            [DurableClient] DurableTaskClient starter,
-            DateTime enqueuedTimeUtc)
+            [DurableClient] DurableTaskClient starter)
         {
             var searchId = resultsNotification.SearchRequestId;
             if (!resultsNotification.SearchRequest?.RunMatchPrediction ?? false)
@@ -47,7 +46,7 @@ namespace Atlas.Functions.DurableFunctions.Search.Client
 
             var instanceId = await starter.ScheduleNewOrchestrationInstanceAsync(
                 nameof(SearchOrchestrationFunctions.SearchOrchestrator),
-                input: new SearchOrchestratorParameters{ MatchingResultsNotification = resultsNotification, InitiationTime = enqueuedTimeUtc });
+                input: new SearchOrchestratorParameters { MatchingResultsNotification = resultsNotification });
 
             try
             {

@@ -46,7 +46,11 @@ namespace Atlas.SearchTracking.Data.Models
 
         public bool? IsSuccessful { get; set; }
 
-        public bool IsParallelMatchPrediction { get; set; }
+        /// <summary>
+        /// Always true for new rows: parallel match prediction is the only path (ATL-664). Kept for older rows, where false
+        /// means that the search ran on the sequential path, which no longer exists.
+        /// </summary>
+        public bool IsParallelMatchPrediction { get; set; } = true;
 
         /// <summary>
         /// The method the search asked for: true for precomputed genotype sets, false for live calculation. Some donors
