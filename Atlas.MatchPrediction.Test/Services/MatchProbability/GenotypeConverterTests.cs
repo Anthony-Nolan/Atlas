@@ -5,6 +5,7 @@ using Atlas.Common.GeneticData.Hla.Services;
 using Atlas.Common.Public.Models.GeneticData;
 using Atlas.Common.Public.Models.GeneticData.PhenotypeInfo;
 using Atlas.HlaMetadataDictionary.ExternalInterface;
+using Atlas.HlaMetadataDictionary.ExternalInterface.Models;
 using Atlas.MatchPrediction.ApplicationInsights;
 using Atlas.MatchPrediction.Data.Models;
 using Atlas.MatchPrediction.ExternalInterface.Models;
@@ -281,6 +282,35 @@ internal class GenotypeConverterTests
         smallGRequests.Should().NotContain((Locus.A, nullAlleleSmallG));
     }
 
+    [Test]
+    public async Task ConvertGenotypesForMatchCalculation_WhenTheSubmittedNullAlleleHasNoGGroup_ConvertsThatLocusAsHomozygous()
+    {
+        var nullAllele = $"{fixture.Create<string>()}N";
+        var nullAlleleSmallG = fixture.Create<string>();
+
+        ArrangePGroups(("a1", "a1P"), ("b1", "b1P"), ("c1", "c1P"), ("q1", "q1P"), ("r1", "r1P"));
+
+        categoriser.IsNullAllele(nullAllele).Returns(true);
+        // The HLA Metadata Dictionary gives an empty G group list for an allele that has no G group.
+        hlaToTargetCategoryConverter.ConvertHlaWithLoggingAndRetryOnFailure(default, default, default)
+            .ReturnsForAnyArgs(call => Task.FromResult<IEnumerable<string>>(
+                call.ArgAt<HlaConverterInput>(0).TargetHlaCategory == TargetHlaCategory.SmallGGroup ? [nullAlleleSmallG] : []));
+
+        var genotype = Genotype(
+            a: ("a1", nullAlleleSmallG), b: ("b1", "b1"), c: ("c1", "c1"), dqb1: ("q1", "q1"), drb1: ("r1", "r1"));
+
+        var converted = await sut.ConvertGenotypesForMatchCalculation(new GenotypeConverterInput
+        {
+            CompressedPhenotype = new HfSetGenotypeNames(valueA: new LocusInfo<string>(fixture.Create<string>(), nullAllele)),
+            AllowedLoci = AllFiveLoci,
+            Genotypes = [new ImputedGenotype(genotype, genotype.ToHlaNames(), fixture.Create<decimal>())],
+            HfSetHlaNomenclatureVersion = HfSetNomenclatureVersion,
+            SubjectLogDescription = fixture.Create<string>()
+        });
+
+        converted.Single().StringMatchableResolution.A.Should().Be(new LocusInfo<string>("a1P", "a1P"));
+    }
+
     // ---- Arrangement helpers ---------------------------------------------------------------------------------------
 
     /// <summary>Records what the converter was asked, and answers from its own map.</summary>
@@ -338,7 +368,7 @@ internal class GenotypeConverterTests
         new()
         {
             // Untyped everywhere, so no position is a null allele and the null-allele adjustment does not apply. The
-            // one test that needs it builds its own input.
+            // tests that need it build their own input.
             CompressedPhenotype = new HfSetGenotypeNames(),
             AllowedLoci = AllFiveLoci,
             Genotypes = genotypes

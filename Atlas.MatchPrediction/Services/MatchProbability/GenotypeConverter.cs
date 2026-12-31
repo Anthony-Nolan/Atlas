@@ -266,8 +266,8 @@ namespace Atlas.MatchPrediction.Services.MatchProbability
             async Task<HlaAtKnownTypingCategory> ConvertHla(HaplotypeTypingCategory category)
             {
                 converterInput.TargetHlaCategory = category.ToHlaTypingCategory().ToTargetHlaCategory();
-                var convertedHla = (await hlaToTargetCategoryConverter.ConvertHlaWithLoggingAndRetryOnFailure(converterInput, locus, hla)).Single();
-                return new HlaAtKnownTypingCategory(convertedHla, category);
+                var convertedHla = await hlaToTargetCategoryConverter.ConvertHlaWithLoggingAndRetryOnFailure(converterInput, locus, hla);
+                return new HlaAtKnownTypingCategory(convertedHla.SingleOrDefault(), category);
             }
 
             var smallGGroup = await ConvertHla(HaplotypeTypingCategory.SmallGGroup);

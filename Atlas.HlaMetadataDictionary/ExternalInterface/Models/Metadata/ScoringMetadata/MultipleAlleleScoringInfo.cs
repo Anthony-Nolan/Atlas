@@ -32,6 +32,7 @@ namespace Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata.ScoringM
         [JsonIgnore]
         public IEnumerable<string> MatchingGGroups => AlleleScoringInfos
             .Select(info => info.MatchingGGroup)
+            .Where(gGroup => gGroup != null)
             .Distinct();
 
         [JsonIgnore]

@@ -459,6 +459,52 @@ namespace Atlas.MatchingAlgorithm.Test.Integration.IntegrationTests.Search
 
         #endregion
 
+        #region Alleles with no G group
+
+        // A*02:100 is a reserved name that was never given a sequence, so it has no G group and no P group.
+        // The MAC A*02:KCPE expands to 02:01/08/100/105 (see LargeMacDictionary.csv).
+
+        [TestCase("02:100/02:01", MatchConfidence.Exact)]
+        [TestCase("02:KCPE", MatchConfidence.Potential)]
+        public async Task Search_DonorTypingHasAlleleWithNoGGroup_ScoresTheDonor(string donorHlaAtA2, MatchConfidence expectedConfidence)
+        {
+            var donor = BuildDonor(defaultHlaSet.SixLocus_SingleExpressingAlleles.SetPosition(Locus.A, LocusPosition.Two, donorHlaAtA2));
+            var donorRepository = DependencyInjection.DependencyInjection.Provider.GetService<IActiveRepositoryFactory>().GetDonorUpdateRepository();
+            await donorRepository.InsertBatchOfDonorsWithExpandedHla(new[] { donor }, false);
+
+            var searchRequest = new SearchRequestFromHlasBuilder(
+                    defaultHlaSet.SixLocus_SingleExpressingAlleles,
+                    mismatchHlaSet.SixLocus_SingleExpressingAlleles)
+                .TenOutOfTen()
+                .WithLociToScore(new List<Locus> { Locus.A })
+                .Build();
+
+            var results = await searchService.Search(searchRequest);
+            var result = results.Single(d => d.AtlasDonorId == donor.DonorId);
+
+            result.ScoringResult.ScoringResultsByLocus.A.ScoreDetailsAtPositionTwo.MatchGrade.Should().Be(MatchGrade.GGroup);
+            result.ScoringResult.ScoringResultsByLocus.A.ScoreDetailsAtPositionTwo.MatchConfidence.Should().Be(expectedConfidence);
+        }
+
+        [Test]
+        public async Task Search_PatientTypingHasAlleleWithNoGGroup_ScoresTheDonor()
+        {
+            var searchRequest = new SearchRequestFromHlasBuilder(
+                    defaultHlaSet.SixLocus_SingleExpressingAlleles.SetPosition(Locus.A, LocusPosition.Two, "02:100/02:01"),
+                    mismatchHlaSet.SixLocus_SingleExpressingAlleles)
+                .TenOutOfTen()
+                .WithLociToScore(new List<Locus> { Locus.A })
+                .Build();
+
+            var results = await searchService.Search(searchRequest);
+            var result = results.Single(d => d.AtlasDonorId == testDonor.DonorId);
+
+            result.ScoringResult.ScoringResultsByLocus.A.ScoreDetailsAtPositionTwo.MatchGrade.Should().Be(MatchGrade.GGroup);
+            result.ScoringResult.ScoringResultsByLocus.A.ScoreDetailsAtPositionTwo.MatchConfidence.Should().Be(MatchConfidence.Exact);
+        }
+
+        #endregion
+
         private DonorInfoWithExpandedHla BuildTestDonor() => BuildDonor(defaultHlaSet.SixLocus_SingleExpressingAlleles);
 
         private static DonorInfoWithExpandedHla BuildDonor(PhenotypeInfo<string> hlaNames)
