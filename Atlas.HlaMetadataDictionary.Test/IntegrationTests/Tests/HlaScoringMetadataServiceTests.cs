@@ -274,6 +274,49 @@ namespace Atlas.HlaMetadataDictionary.Test.IntegrationTests.Tests
                 .Should().BeSameAs(alleleResult.HlaScoringInfo.MatchingSerologies.Single(s => s.Name == sharedSerology));
         }
 
+        /// <summary>
+        /// A*02:100 is a reserved name that was never given a sequence, and B*44:246N is a null allele: neither has a G group.
+        /// The lookup must give the same data as the same typing without that allele.
+        /// MAC value here should be represented in Atlas.MultipleAlleleCodeDictionary.Test.Integration.Repositories.LargeMacDictionary.csv:
+        /// KCPE => 01/08/100/105
+        /// </summary>
+        [TestCase(FileBackedHlaMetadataRepositoryBaseReader.OlderTestHlaVersion, Locus.A, "02:100/02:01", "02:01")]
+        [TestCase(FileBackedHlaMetadataRepositoryBaseReader.OlderTestHlaVersion, Locus.A, "02:01/100", "02:01")]
+        [TestCase(FileBackedHlaMetadataRepositoryBaseReader.OlderTestHlaVersion, Locus.A, "02:KCPE", "02:01/02:08/02:105")]
+        [TestCase(FileBackedHlaMetadataRepositoryBaseReader.OlderTestHlaVersion, Locus.B, "44:246N/44:02/44:03", "44:02/44:03")]
+        [TestCase(FileBackedHlaMetadataRepositoryBaseReader.NewerTestsHlaVersion, Locus.A, "02:100/02:01", "02:01")]
+        [TestCase(FileBackedHlaMetadataRepositoryBaseReader.NewerTestsHlaVersion, Locus.A, "02:01/100", "02:01")]
+        [TestCase(FileBackedHlaMetadataRepositoryBaseReader.NewerTestsHlaVersion, Locus.A, "02:KCPE", "02:01/02:08/02:105")]
+        [TestCase(FileBackedHlaMetadataRepositoryBaseReader.NewerTestsHlaVersion, Locus.B, "44:246N/44:02/44:03", "44:02/44:03")]
+        public async Task GetHlaMetadata_WhenMacOrAlleleStringHasAlleleWithNoGGroup_ReturnsDataOfTheOtherAlleles(
+            string hlaVersion,
+            Locus locus,
+            string hlaName,
+            string hlaNameWithoutAlleleWithNoGGroup)
+        {
+            var expected = await metadataService.GetHlaMetadata(locus, hlaNameWithoutAlleleWithNoGGroup, hlaVersion);
+
+            var result = await metadataService.GetHlaMetadata(locus, hlaName, hlaVersion);
+
+            var scoringInfo = result.HlaScoringInfo;
+            scoringInfo.Should().BeOfType<ConsolidatedMolecularScoringInfo>();
+            scoringInfo.MatchingPGroups.Should().NotContainNulls().And.BeEquivalentTo(expected.HlaScoringInfo.MatchingPGroups);
+            scoringInfo.MatchingGGroups.Should().NotContainNulls().And.BeEquivalentTo(expected.HlaScoringInfo.MatchingGGroups);
+            scoringInfo.MatchingSerologies.Should().NotContainNulls().And.BeEquivalentTo(expected.HlaScoringInfo.MatchingSerologies);
+        }
+
+        [TestCase(FileBackedHlaMetadataRepositoryBaseReader.OlderTestHlaVersion)]
+        [TestCase(FileBackedHlaMetadataRepositoryBaseReader.NewerTestsHlaVersion)]
+        public async Task GetHlaMetadata_WhenAlleleHasNoGGroup_ReturnsNoPGroupsAndNoGGroups(string hlaVersion)
+        {
+            const string alleleWithNoGGroup = "02:100";
+
+            var result = await metadataService.GetHlaMetadata(DefaultLocus, alleleWithNoGGroup, hlaVersion);
+
+            result.HlaScoringInfo.MatchingPGroups.Should().BeEmpty();
+            result.HlaScoringInfo.MatchingGGroups.Should().BeEmpty();
+        }
+
         [TestCase("NEW")]
         public async Task GetHlaMetadata_WhenNewAllele_DoesNotThrowException(string newAllele)
         {

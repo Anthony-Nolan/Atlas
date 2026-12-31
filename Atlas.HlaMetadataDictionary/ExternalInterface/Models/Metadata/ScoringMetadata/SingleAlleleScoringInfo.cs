@@ -49,7 +49,7 @@ namespace Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata.ScoringM
         }
 
         [JsonIgnore]
-        public IEnumerable<string> MatchingGGroups => new List<string> {MatchingGGroup};
+        public IEnumerable<string> MatchingGGroups => MatchingGGroup == null ? new List<string>() : new[] { MatchingGGroup };
 
         [JsonIgnore]
         public IEnumerable<string> MatchingPGroups => MatchingPGroup == null ? new List<string>() : new[] { MatchingPGroup };
@@ -132,7 +132,7 @@ namespace Atlas.HlaMetadataDictionary.ExternalInterface.Models.Metadata.ScoringM
                 var hashCode = AlleleName.GetHashCode();
                 hashCode = (hashCode * 397) ^ AlleleTypingStatus.GetHashCode();
                 hashCode = (hashCode * 397) ^ (MatchingPGroup != null ? MatchingPGroup.GetHashCode() : 0);
-                hashCode = (hashCode * 397) ^ MatchingGGroup.GetHashCode();
+                hashCode = (hashCode * 397) ^ (MatchingGGroup != null ? MatchingGGroup.GetHashCode() : 0);
                 hashCode = (hashCode * 397) ^ MatchingSerologies.GetHashCode();
                 return hashCode;
             }
