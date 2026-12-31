@@ -1,4 +1,5 @@
 using Atlas.Common.ApplicationInsights;
+using Atlas.MatchPrediction.ApplicationInsights;
 using Atlas.SearchTracking.Common.ApplicationInsights;
 using AwesomeAssertions;
 using Microsoft.ApplicationInsights.Extensibility;
@@ -53,6 +54,20 @@ internal class MatchPredictionWorkerDependencyInjectionTests
         var initializers = app.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
 
         initializers.Should().ContainSingle(initializer => initializer is AtlasVersionTelemetryInitializer);
+    }
+
+    /// <summary>
+    /// Without the initializer, sampling can drop the "Precomputed genotype sets used" event, which is the only record of whether a batch
+    /// used the stored genotype sets.
+    /// </summary>
+    [Test]
+    public async Task TelemetryConfiguration_HasThePrecomputedGenotypeSetsUsedInitializer()
+    {
+        await using var app = BuildApp();
+
+        var initializers = app.Services.GetRequiredService<TelemetryConfiguration>().TelemetryInitializers;
+
+        initializers.Should().ContainSingle(initializer => initializer is PrecomputedGenotypeSetsUsedTelemetryInitializer);
     }
 
     private static WebApplication BuildApp()
