@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Atlas.Common.ApplicationInsights;
 using Atlas.Common.ApplicationInsights.Timing;
+using Atlas.Common.Public.Models.GeneticData.PhenotypeInfo;
 using Atlas.Common.Public.Models.GeneticData.PhenotypeInfo.TransferModels;
 using Atlas.Common.Utils.Extensions;
 using Atlas.HlaMetadataDictionary.ExternalInterface;
@@ -106,15 +107,28 @@ namespace Atlas.MatchingAlgorithm.Services.Search.Scoring
             {
                 var patientScoringMetadata = await GetHlaScoringMetadata(request.PatientHla.ToPhenotypeInfo(), request.ScoringCriteria.LociToScore);
                 var matchResultsCount = 0;
+
+                // The score of a donor depends only on its typing, the patient and the scoring criteria, so donors with the same typing
+                // share one score object. Do not change a score after it is built: that changes the score of all these donors.
+                // There is no limit on the entries: the caller holds every scored row until ranking, and each entry only points to
+                // a typing and a score that a row already holds.
+                var scoreResultsByTyping = new Dictionary<PhenotypeInfo<string>, ScoreResult>();
                 await foreach (var matchResult in request.MatchResults)
                 {
                     matchResultsCount++;
                     await searchTrackingEventPublisher.ProcessCoreScoringOneDonorStarted();
 
+                    var donorHla = matchResult.DonorInfo.HlaNames;
+                    if (!scoreResultsByTyping.TryGetValue(donorHla, out var scoreResult))
+                    {
+                        scoreResult = await ScoreDonorHlaAgainstPatientMetadata(donorHla, request.ScoringCriteria, patientScoringMetadata);
+                        scoreResultsByTyping.Add(donorHla, scoreResult);
+                    }
+
                     yield return new MatchAndScoreResult
                     {
                         MatchResult = matchResult,
-                        ScoreResult = await ScoreDonorHlaAgainstPatientMetadata(matchResult.DonorInfo.HlaNames, request.ScoringCriteria, patientScoringMetadata)
+                        ScoreResult = scoreResult
                     };
                 }
 
